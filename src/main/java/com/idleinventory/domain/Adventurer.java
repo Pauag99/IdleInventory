@@ -6,7 +6,7 @@ public final class Adventurer {
 
     private final UUID id;
     private final String name;
-    private final MaterialWarehouse warehouse = new MaterialWarehouse();
+    private final MaterialWarehouse warehouse;
 
     public Adventurer(UUID id, String name) {
         if (id == null) {
@@ -17,6 +17,17 @@ public final class Adventurer {
         }
         this.id = id;
         this.name = name;
+        this.warehouse = new MaterialWarehouse();
+    }
+
+    private Adventurer(Adventurer original) {
+        this.id = original.id;
+        this.name = original.name;
+        this.warehouse = original.warehouse.copy();
+    }
+
+    public Adventurer copy() {
+        return new Adventurer(this);
     }
 
     public UUID id() {

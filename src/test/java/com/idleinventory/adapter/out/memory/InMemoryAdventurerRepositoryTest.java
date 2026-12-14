@@ -22,8 +22,8 @@ class InMemoryAdventurerRepositoryTest {
         repository.register(first);
         repository.register(second);
 
-        assertThat(repository.findById(first.id())).contains(first);
-        assertThat(repository.findById(second.id())).contains(second);
+        assertThat(repository.findById(first.id()).orElseThrow().name()).isEqualTo("Ada");
+        assertThat(repository.findById(second.id()).orElseThrow().name()).isEqualTo("Lin");
     }
 
     @Test
@@ -63,6 +63,33 @@ class InMemoryAdventurerRepositoryTest {
 
         assertThatThrownBy(() -> repository.register(null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> repository.findById(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> repository.update(null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void storesDetachedCopiesOnRegistrationAndUpdate() {
+        var repository = new InMemoryAdventurerRepository();
+        var original = new Adventurer(UUID.randomUUID(), "Ada");
+        original.addMaterial("ORE", 5);
+        repository.register(original);
+        original.addMaterial("ORE", 1);
+        assertThat(repository.findById(original.id()).orElseThrow().materialQuantity("ORE")).isEqualTo(5);
+
+        var loaded = repository.findById(original.id()).orElseThrow();
+        loaded.consumeMaterial("ORE", 3);
+        assertThat(repository.findById(original.id()).orElseThrow().materialQuantity("ORE")).isEqualTo(5);
+        repository.update(loaded);
+        loaded.addMaterial("ORE", 10);
+        assertThat(repository.findById(original.id()).orElseThrow().materialQuantity("ORE")).isEqualTo(2);
+    }
+
+    @Test
+    void updateRejectsMissingAdventurerWithoutRegisteringIt() {
+        var repository = new InMemoryAdventurerRepository();
+        var adventurer = new Adventurer(UUID.randomUUID(), "Ada");
+
+        assertThatThrownBy(() -> repository.update(adventurer)).isInstanceOf(AdventurerNotFoundException.class);
+        assertThat(repository.findById(adventurer.id())).isEmpty();
     }
 
     @Test

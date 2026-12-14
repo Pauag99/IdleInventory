@@ -7,6 +7,16 @@ public final class MaterialWarehouse {
 
     private final Map<String, MaterialStock> stocks = new HashMap<>();
 
+    public MaterialWarehouse copy() {
+        var copy = new MaterialWarehouse();
+        stocks.forEach((code, stock) -> {
+            if (stock.quantity() > 0) {
+                copy.add(code, stock.quantity());
+            }
+        });
+        return copy;
+    }
+
     public int quantity(String materialCode) {
         requireValidCode(materialCode);
         var stock = stocks.get(materialCode);
