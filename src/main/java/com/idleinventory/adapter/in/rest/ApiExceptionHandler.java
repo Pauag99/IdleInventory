@@ -1,0 +1,54 @@
+package com.idleinventory.adapter.in.rest;
+
+import java.net.URI;
+import java.util.UUID;
+
+import com.idleinventory.application.AdventurerAlreadyExistsException;
+import com.idleinventory.application.AdventurerNotFoundException;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+@RestControllerAdvice
+public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(AdventurerNotFoundException.class)
+    public ResponseEntity<Object> notFound(AdventurerNotFoundException exception) {
+        return problem(HttpStatus.NOT_FOUND, "Adventurer not found.");
+    }
+
+    @ExceptionHandler(AdventurerAlreadyExistsException.class)
+    public ResponseEntity<Object> duplicate(AdventurerAlreadyExistsException exception) {
+        return problem(HttpStatus.CONFLICT, "An adventurer with this id already exists.");
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Object> invalidInput(IllegalArgumentException exception) {
+        return problem(HttpStatus.BAD_REQUEST, "A valid UUID and a non-blank name are required.");
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(Exception exception, Object body,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        var detail = switch (status.value()) {
+            case 400 -> "The request contains missing or invalid data, or malformed JSON.";
+            case 415 -> "The request Content-Type must be application/json.";
+            default -> "The request could not be processed.";
+        };
+        return super.handleExceptionInternal(exception, details(status, detail), headers, status, request);
+    }
+
+    private static ResponseEntity<Object> problem(HttpStatus status, String detail) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(details(status, detail));
+    }
+
+    private static ProblemDetail details(HttpStatusCode status, String detail) {
+        var problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setType(URI.create("urn:idleinventory:problem:http-" + status.value()));
+        problem.setInstance(URI.create("urn:uuid:" + UUID.randomUUID()));
+        return problem;
+    }
+}
