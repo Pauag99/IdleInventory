@@ -49,6 +49,31 @@ Linux / macOS:
 
 La aplicación escucha en `http://localhost:8080`. `GET /actuator/health` devuelve HTTP 200 y un JSON con `"status":"UP"` cuando está disponible. Solo se expone el endpoint de salud de Actuator, sin detalles internos.
 
+## Interfaz web de materiales
+
+Abre `http://localhost:8080/` después de arrancar la aplicación. La página utiliza HTML, CSS y JavaScript, sin compilación frontend ni dependencias adicionales.
+
+1. Pulsa **Generar UUID**, escribe un nombre y selecciona **Crear aventurero**. Para recuperar un aventurero de esta ejecución, introduce su UUID y pulsa **Cargar existente**.
+2. El panel del almacén muestra el código y la cantidad de cada material con existencias, o un mensaje de inventario vacío.
+3. Introduce el código exacto, una cantidad entera positiva y la operación para registrar una entrada o un consumo.
+4. El inventario se actualiza tras una operación aceptada. **Actualizar** repite únicamente la consulta.
+
+Los datos son temporales y se pierden al reiniciar el servidor. Guarda el UUID para volver a cargar el aventurero durante la misma ejecución. Los materiales se muestran separados del futuro inventario de equipables.
+
+Si se acepta un movimiento pero falla la actualización del inventario, la página lo indica: utiliza **Actualizar** sin repetir el movimiento. Si no se puede confirmar la respuesta de un POST, su resultado es desconocido; consulta las existencias antes de repetirlo. La interfaz nunca reintenta movimientos automáticamente.
+
+Durante las peticiones se bloquean los formularios para evitar envíos simultáneos desde esta página. Esto no sustituye la idempotencia ni el control de concurrencia del servidor.
+
+### Comprobaciones de la interfaz
+
+Con Node.js disponible, las comprobaciones de lógica se ejecutan sin instalar paquetes:
+
+```sh
+node src/test/js/run-ui-checks.mjs
+```
+
+Estas comprobaciones utilizan un DOM y respuestas de red simulados. Cubren altas, cargas, movimientos, rechazos, errores de conexión, reintentos de consulta y bloqueo de envíos. No sustituyen la revisión visual, de teclado y de tamaños móvil y escritorio en un navegador real.
+
 ## Verificación y empaquetado
 
 ```powershell

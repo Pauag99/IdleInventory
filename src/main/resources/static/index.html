@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#193b36">
+  <title>IdleInventory · Almacén de materiales</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/">▧ <span>IdleInventory</span></a><span class="environment">PROTOTIPO · EN MEMORIA</span></header>
+  <main>
+    <div class="workspace">
+      <section class="card identity" aria-labelledby="identity-title">
+        <div class="section-heading"><span class="step">01</span><h2 id="identity-title">Tu aventurero</h2></div>
+        <form id="adventurer-form">
+          <fieldset id="identity-fields">
+            <label for="adventurer-id">Identificador UUID</label>
+            <div class="id-entry"><input id="adventurer-id" name="id" required autocomplete="off" placeholder="UUID del aventurero" aria-describedby="id-help"><button id="generate-id" type="button" class="secondary">Generar UUID</button></div>
+            <p class="hint" id="id-help">Genera uno nuevo para crear un aventurero o pega uno existente para cargarlo.</p>
+            <label for="adventurer-name">Nombre <span class="optional">solo para crear</span></label>
+            <input id="adventurer-name" name="name" autocomplete="off" placeholder="¿Cómo te llamas?">
+            <div class="actions"><button type="submit" name="action" value="create">Crear aventurero</button><button type="submit" name="action" value="load" class="secondary">Cargar existente</button></div>
+          </fieldset>
+        </form>
+        <div id="identity-message" class="message" role="status" aria-live="polite"></div>
+        <button id="retry-identity" type="button" class="secondary" hidden>Reintentar consulta de aventurero</button>
+        <div class="active-adventurer"><p class="eyebrow">AVENTURERO ACTIVO</p><strong id="active-name">Ninguno seleccionado</strong><p id="active-id" class="mono">Crea o carga un aventurero para continuar.</p></div>
+      </section>
+      <section class="card inventory" aria-labelledby="inventory-title">
+        <div class="section-heading inventory-heading"><div class="heading-group"><span class="step">02</span><h2 id="inventory-title">Almacén de materiales</h2></div><button id="refresh" type="button" class="secondary" disabled>Actualizar</button></div>
+        <p class="hint">Existencias disponibles · Los equipables tendrán su propio inventario.</p>
+        <div id="inventory-message" class="message" role="status" aria-live="polite"></div>
+        <div id="inventory-content" aria-busy="false"><div class="empty"><span aria-hidden="true">◇</span><h3>Un almacén por descubrir</h3><p>Selecciona un aventurero para ver sus existencias.</p></div></div>
+      </section>
+      <section class="card movement" aria-labelledby="movement-title">
+        <div class="section-heading"><span class="step">03</span><h2 id="movement-title">Registrar movimiento</h2></div>
+        <form id="movement-form">
+          <fieldset id="movement-fields" disabled>
+            <div class="movement-grid"><div><label for="material-code">Código del material</label><input id="material-code" required placeholder="ORE" aria-describedby="code-help"><p id="code-help" class="hint">Se respetan las mayúsculas y los espacios.</p></div><div><label for="amount">Cantidad</label><input id="amount" type="number" min="1" max="2147483647" step="1" required inputmode="numeric" placeholder="5"></div><div><label for="operation">Operación</label><select id="operation"><option value="entries">Añadir materiales</option><option value="consumptions">Consumir materiales</option></select></div><button type="submit">Registrar movimiento</button></div>
+          </fieldset>
+        </form>
+        <div id="movement-message" class="message" role="status" aria-live="polite"></div>
+      </section>
+    </div>
+    <footer><span class="dot" aria-hidden="true"></span>Sesión temporal. Los datos se pierden al reiniciar el servidor. Guarda tu UUID para volver a cargar el aventurero durante esta ejecución.</footer>
+  </main>
+</body>
+</html>
