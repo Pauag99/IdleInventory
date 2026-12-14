@@ -7,15 +7,28 @@ import com.idleinventory.application.port.in.AddMaterialUseCase;
 import com.idleinventory.application.port.in.ConsumeMaterialUseCase;
 import com.idleinventory.application.port.in.GetMaterialUseCase;
 import com.idleinventory.application.port.in.MaterialView;
+import com.idleinventory.application.port.in.GetMaterialInventoryUseCase;
+import com.idleinventory.application.port.in.MaterialInventoryView;
+import com.idleinventory.application.port.in.MaterialInventoryItem;
 import com.idleinventory.application.port.out.AdventurerRepository;
 import com.idleinventory.domain.Adventurer;
 
-public final class MaterialService implements GetMaterialUseCase, AddMaterialUseCase, ConsumeMaterialUseCase {
+public final class MaterialService implements GetMaterialUseCase, AddMaterialUseCase, ConsumeMaterialUseCase,
+        GetMaterialInventoryUseCase {
 
     private final AdventurerRepository repository;
 
     public MaterialService(AdventurerRepository repository) {
         this.repository = Objects.requireNonNull(repository, "Repository must not be null");
+    }
+
+    @Override
+    public MaterialInventoryView getInventory(UUID adventurerId) {
+        var adventurer = find(adventurerId);
+        var materials = adventurer.materialInventory().entrySet().stream()
+                .map(entry -> new MaterialInventoryItem(entry.getKey(), entry.getValue()))
+                .toList();
+        return new MaterialInventoryView(adventurer.id(), materials);
     }
 
     @Override
