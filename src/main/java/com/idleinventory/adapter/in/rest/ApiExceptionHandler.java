@@ -5,6 +5,8 @@ import java.util.UUID;
 
 import com.idleinventory.application.AdventurerAlreadyExistsException;
 import com.idleinventory.application.AdventurerNotFoundException;
+import com.idleinventory.domain.InsufficientMaterialStockException;
+import com.idleinventory.domain.MaterialStockOverflowException;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -26,7 +28,17 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Object> invalidInput(IllegalArgumentException exception) {
-        return problem(HttpStatus.BAD_REQUEST, "A valid UUID and a non-blank name are required.");
+        return problem(HttpStatus.BAD_REQUEST, "The request contains missing or invalid data.");
+    }
+
+    @ExceptionHandler(InsufficientMaterialStockException.class)
+    public ResponseEntity<Object> insufficientStock(InsufficientMaterialStockException exception) {
+        return problem(HttpStatus.CONFLICT, "Insufficient material stock.");
+    }
+
+    @ExceptionHandler(MaterialStockOverflowException.class)
+    public ResponseEntity<Object> stockOverflow(MaterialStockOverflowException exception) {
+        return problem(HttpStatus.CONFLICT, "Material stock exceeds the maximum quantity.");
     }
 
     @Override
