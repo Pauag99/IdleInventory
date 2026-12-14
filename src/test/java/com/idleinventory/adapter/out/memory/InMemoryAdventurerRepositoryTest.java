@@ -1,0 +1,97 @@
+package com.idleinventory.adapter.out.memory;
+
+import java.util.UUID;
+
+import com.idleinventory.application.AdventurerAlreadyExistsException;
+import com.idleinventory.application.AdventurerNotFoundException;
+import com.idleinventory.application.AdventurerService;
+import com.idleinventory.application.port.in.AdventurerView;
+import com.idleinventory.domain.Adventurer;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class InMemoryAdventurerRepositoryTest {
+
+    @Test
+    void registersAndFindsAdventurersIndependently() {
+        var repository = new InMemoryAdventurerRepository();
+        var first = new Adventurer(UUID.randomUUID(), "Ada");
+        var second = new Adventurer(UUID.randomUUID(), "Lin");
+        repository.register(first);
+        repository.register(second);
+
+        assertThat(repository.findById(first.id())).contains(first);
+        assertThat(repository.findById(second.id())).contains(second);
+    }
+
+    @Test
+    void returnsEmptyForUnknownId() {
+        assertThat(new InMemoryAdventurerRepository().findById(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    void rejectsDuplicateWithoutReplacingOriginalOrItsStock() {
+        var repository = new InMemoryAdventurerRepository();
+        var id = UUID.randomUUID();
+        var original = new Adventurer(id, "Ada");
+        original.addMaterial("ORE", 5);
+        repository.register(original);
+
+        assertThatThrownBy(() -> repository.register(new Adventurer(id, "Replacement")))
+                .isInstanceOf(AdventurerAlreadyExistsException.class);
+
+        var stored = repository.findById(id).orElseThrow();
+        assertThat(stored.name()).isEqualTo("Ada");
+        assertThat(stored.materialQuantity("ORE")).isEqualTo(5);
+    }
+
+    @Test
+    void repositoryInstancesDoNotShareData() {
+        var first = new InMemoryAdventurerRepository();
+        var second = new InMemoryAdventurerRepository();
+        var adventurer = new Adventurer(UUID.randomUUID(), "Ada");
+        first.register(adventurer);
+
+        assertThat(second.findById(adventurer.id())).isEmpty();
+    }
+
+    @Test
+    void rejectsNullArguments() {
+        var repository = new InMemoryAdventurerRepository();
+
+        assertThatThrownBy(() -> repository.register(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> repository.findById(null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void useCasesWorkWithMemoryAdapterWithoutSpring() {
+        var service = new AdventurerService(new InMemoryAdventurerRepository());
+        var firstId = UUID.randomUUID();
+        var secondId = UUID.randomUUID();
+
+        service.create(firstId, "Ada");
+        service.create(secondId, "Lin");
+
+        assertThat(service.get(firstId)).isEqualTo(new AdventurerView(firstId, "Ada"));
+        assertThat(service.get(secondId)).isEqualTo(new AdventurerView(secondId, "Lin"));
+        assertThatThrownBy(() -> service.create(firstId, "Replacement"))
+                .isInstanceOf(AdventurerAlreadyExistsException.class);
+        assertThat(service.get(firstId).name()).isEqualTo("Ada");
+        assertThatThrownBy(() -> service.get(UUID.randomUUID()))
+                .isInstanceOf(AdventurerNotFoundException.class);
+    }
+
+    @Test
+    void rejectedCreationDoesNotReserveId() {
+        var service = new AdventurerService(new InMemoryAdventurerRepository());
+        var id = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.create(id, " ")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.get(id)).isInstanceOf(AdventurerNotFoundException.class);
+
+        service.create(id, "Ada");
+        assertThat(service.get(id).name()).isEqualTo("Ada");
+    }
+}
