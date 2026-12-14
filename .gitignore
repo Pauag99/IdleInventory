@@ -1,0 +1,33 @@
+# Java / Maven
+target/
+*.class
+*.log
+
+# Spring local configuration and secrets
+.env
+.env.*
+!.env.example
+application-local.yml
+application-local.yaml
+application-*.local.yml
+application-*.local.yaml
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build and tooling
+.project
+.classpath
+.settings/
+coverage/
+
+# Private working documentation
+docs/
