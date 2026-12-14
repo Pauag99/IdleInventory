@@ -23,6 +23,81 @@ Base ejecutable con Java 21 y Spring Boot 4.2.0, con dominio de materiales, caso
 - Docker
 - Integración de IA detrás de puertos hexagonales
 
+## PostgreSQL local y migraciones
+
+Este incremento prepara el esquema de PostgreSQL. **La aplicación sigue usando el repositorio en memoria incluso con el perfil `postgres`.** Los aventureros y materiales creados desde la web todavía se pierden al reiniciar. El adaptador de persistencia se implementará en otro incremento.
+
+Requisitos adicionales para esta sección: Docker Desktop con el motor Linux arrancado y Docker Compose.
+
+### Preparar y arrancar la base de datos
+
+Desde la raíz del proyecto, crea `.env` si todavía no existe:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Revisa los valores locales de `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` y `POSTGRES_HOST`. El fichero de ejemplo no contiene credenciales reales; `.env` permanece excluido de Git. No sobrescribas un `.env` existente.
+
+```powershell
+docker compose config --quiet
+docker compose up -d --wait
+docker compose ps
+```
+
+Se utiliza la imagen oficial `postgres:18.7-trixie`, con comprobación de salud. El puerto se publica únicamente en `127.0.0.1`. El volumen `postgres_data` se monta en `/var/lib/postgresql`, la ubicación utilizada por la imagen para PostgreSQL 18.
+
+Si el puerto 5432 ya está ocupado, cambia `POSTGRES_PORT` en `.env`. `POSTGRES_HOST` es el host al que se conecta Java; Docker Compose publica siempre el servicio en localhost.
+
+Los valores de base de datos y usuario inicializan un volumen vacío. Cambiarlos después en `.env` no modifica automáticamente las credenciales de un volumen existente.
+
+### Ejecutar las migraciones
+
+```powershell
+.\mvnw.cmd verify
+java -jar target/idleinventory-0.0.1-SNAPSHOT.jar --spring.profiles.active=postgres
+```
+
+El perfil `postgres` carga opcionalmente `.env` de la raíz como un fichero de propiedades. Las variables de entorno del proceso tienen prioridad. Usa valores simples `CLAVE=valor`, sin `export` ni comillas de shell.
+
+Flyway aplica las migraciones SQL de `src/main/resources/db/migration` al arrancar:
+
+- `V1`: tablas `adventurers` y `material_stocks`, claves primarias, clave foránea y restricciones iniciales.
+- `V2`: validación de nombres y códigos en blanco alineada con `String.isBlank()` de Java, incluidos espacios Unicode e independientemente de la colación.
+
+`material_stocks` utiliza una clave por aventurero y código exacto. Los códigos distinguen mayúsculas y conservan sus espacios. La cantidad es un entero no nulo y no negativo.
+
+Flyway conserva el historial en `flyway_schema_history`. Los siguientes arranques validan las migraciones y no vuelven a aplicarlas. No modifiques una migración aplicada: añade una nueva versión. No se utilizan Hibernate ni scripts `schema.sql` para generar las tablas.
+
+Sin el perfil `postgres`, la aplicación no configura DataSource ni Flyway y arranca sin PostgreSQL. Si se activa el perfil y la conexión falla, el arranque falla en lugar de omitir las migraciones.
+
+### Pruebas contra PostgreSQL real
+
+Con el contenedor saludable y `.env` preparado:
+
+```powershell
+$env:POSTGRES_TESTS = 'true'
+.\mvnw.cmd clean verify
+Remove-Item Env:POSTGRES_TESTS
+```
+
+Las pruebas de PostgreSQL son optativas: la verificación normal no requiere Docker. Comprueban las migraciones, que una segunda ejecución no repita cambios, las restricciones y la preservación de códigos. Los datos de prueba se revierten al finalizar cada prueba.
+
+### Detener y conservar datos
+
+```powershell
+docker compose stop
+docker compose up -d --wait
+```
+
+Para recrear el contenedor conservando el volumen:
+
+```powershell
+docker compose up -d --force-recreate --wait
+```
+
+El volumen conserva únicamente los datos escritos en PostgreSQL, no los datos del repositorio en memoria de la aplicación. `docker compose down` conserva el volumen; añadir `-v` lo elimina junto con sus datos.
+
 ## Forma de trabajo
 
 Cada mejora nace de un issue, se implementa en una rama y termina en uno o varios commits con intención clara. Antes de avanzar se revisan las reglas de dominio, las pruebas, la arquitectura hexagonal y las mediciones relevantes.
