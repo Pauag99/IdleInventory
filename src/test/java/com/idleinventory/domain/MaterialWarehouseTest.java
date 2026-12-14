@@ -11,6 +11,46 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class MaterialWarehouseTest {
 
     @Test
+    void inventoryStartsEmpty() {
+        assertThat(new MaterialWarehouse().inventory()).isEmpty();
+    }
+
+    @Test
+    void inventoryAccumulatesOrdersExactCodesAndOmitsZeroStock() {
+        var warehouse = new MaterialWarehouse();
+        warehouse.add("ore", 2);
+        warehouse.add("WOOD", 3);
+        warehouse.add("ORE", 5);
+        warehouse.add("ORE", 2);
+        warehouse.add(" ORE ", 1);
+        warehouse.add("STONE", 4);
+        warehouse.consume("STONE", 4);
+
+        var inventory = warehouse.inventory();
+
+        assertThat(inventory.keySet()).containsExactly(" ORE ", "ORE", "WOOD", "ore");
+        assertThat(inventory).containsEntry("ORE", 7).containsEntry("WOOD", 3).containsEntry("ore", 2);
+        assertThat(warehouse.quantity("ORE")).isEqualTo(7);
+        assertThat(warehouse.quantity("STONE")).isZero();
+    }
+
+    @Test
+    void inventoryIsAnImmutableIndependentSnapshot() {
+        var warehouse = new MaterialWarehouse();
+        warehouse.add("ORE", 5);
+        var inventory = warehouse.inventory();
+
+        assertThatThrownBy(() -> inventory.put("ORE", 100)).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> inventory.entrySet().iterator().next().setValue(100))
+                .isInstanceOf(UnsupportedOperationException.class);
+        warehouse.consume("ORE", 5);
+        warehouse.add("WOOD", 2);
+
+        assertThat(inventory).containsOnlyKeys("ORE").containsEntry("ORE", 5);
+        assertThat(warehouse.inventory()).containsOnlyKeys("WOOD").containsEntry("WOOD", 2);
+    }
+
+    @Test
     void newWarehouseHasNoStock() {
         var warehouse = new MaterialWarehouse();
 

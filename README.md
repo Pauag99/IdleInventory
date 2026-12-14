@@ -124,6 +124,32 @@ Los errores devuelven `application/problem+json`. Ejemplo para un aventurero ine
 
 Estas rutas utilizan el UUID de un aventurero creado previamente y el mismo repositorio en memoria.
 
+### Consultar el inventario completo
+
+`GET /api/adventurers/{id}/materials` devuelve `200 OK` con todos los materiales con existencias positivas:
+
+```json
+{
+  "adventurerId": "550e8400-e29b-41d4-a716-446655440000",
+  "materials": [
+    { "materialCode": "ORE", "quantity": 5 },
+    { "materialCode": "WOOD", "quantity": 7 }
+  ]
+}
+```
+
+Un aventurero sin existencias devuelve `materials: []`. Los materiales consumidos completamente se omiten. Cada código aparece una sola vez, con su cantidad acumulada.
+
+Los resultados son instantáneas ordenadas por el orden natural de `String`, sin normalizar mayúsculas ni espacios. Consultar no cambia el almacén. Este endpoint no incluye paginación, filtros, catálogo ni equipamiento.
+
+```powershell
+Invoke-RestMethod -Uri 'http://localhost:8080/api/adventurers/550e8400-e29b-41d4-a716-446655440000/materials'
+```
+
+Un UUID inválido devuelve `400`; un aventurero inexistente devuelve `404`. Ambos errores utilizan el formato `application/problem+json` documentado anteriormente.
+
+### Operaciones por material
+
 | Operación | Método y ruta | Cuerpo |
 | --- | --- | --- |
 | Consultar | `GET /api/adventurers/{id}/materials/{code}` | Sin cuerpo. |

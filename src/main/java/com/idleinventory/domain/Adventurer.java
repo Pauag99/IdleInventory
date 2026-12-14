@@ -1,6 +1,7 @@
 package com.idleinventory.domain;
 
 import java.util.UUID;
+import java.util.SortedMap;
 
 public final class Adventurer {
 
@@ -40,6 +41,10 @@ public final class Adventurer {
 
     public int materialQuantity(String materialCode) {
         return warehouse.quantity(materialCode);
+    }
+
+    public SortedMap<String, Integer> materialInventory() {
+        return warehouse.inventory();
     }
 
     public void addMaterial(String materialCode, int amount) {

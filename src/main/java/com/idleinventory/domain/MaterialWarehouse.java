@@ -2,10 +2,23 @@ package com.idleinventory.domain;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Collections;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 public final class MaterialWarehouse {
 
     private final Map<String, MaterialStock> stocks = new HashMap<>();
+
+    public SortedMap<String, Integer> inventory() {
+        var snapshot = new TreeMap<String, Integer>();
+        stocks.forEach((code, stock) -> {
+            if (stock.quantity() > 0) {
+                snapshot.put(code, stock.quantity());
+            }
+        });
+        return Collections.unmodifiableSortedMap(snapshot);
+    }
 
     public MaterialWarehouse copy() {
         var copy = new MaterialWarehouse();
