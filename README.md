@@ -10,7 +10,7 @@ El proyecto se desarrolla por fases y cada incremento se integra mediante issues
 
 ## Estado
 
-El proyecto se encuentra en la fase de definición funcional y arquitectura. La implementación se incorporará progresivamente mediante issues y commits pequeños.
+Base ejecutable con Java 21, Spring Boot 4.2.0 y un endpoint de salud. La implementación del inventario se incorporará progresivamente mediante issues y commits pequeños.
 
 ## Stack previsto
 
@@ -30,3 +30,30 @@ Cada mejora nace de un issue, se implementa en una rama y termina en uno o vario
 ## Licencia
 
 Este proyecto se distribuye bajo la licencia MIT. Consulta [LICENSE](./LICENSE).
+
+## Ejecutar en local
+
+Requisito: JDK 21 y acceso a Internet en la primera ejecución para descargar Maven y las dependencias. Se incluye Maven Wrapper.
+
+Windows (PowerShell):
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+Linux / macOS:
+
+```sh
+./mvnw spring-boot:run
+```
+
+La aplicación escucha en `http://localhost:8080`. `GET /actuator/health` devuelve HTTP 200 y un JSON con `"status":"UP"` cuando está disponible. Solo se expone el endpoint de salud de Actuator, sin detalles internos.
+
+## Verificación y empaquetado
+
+```powershell
+.\mvnw.cmd verify
+java -jar target/idleinventory-0.0.1-SNAPSHOT.jar
+```
+
+En Linux / macOS, usa `./mvnw verify`. La prueba de integración arranca el servidor en un puerto aleatorio y comprueba la respuesta HTTP del endpoint de salud. Esta fase no requiere PostgreSQL.
