@@ -118,4 +118,52 @@ Los errores devuelven `application/problem+json`. Ejemplo para un aventurero ine
 }
 ```
 
-`instance` identifica cada error y cambia en cada respuesta. El repositorio es compartido entre peticiones de una misma ejecución, sin persistencia entre reinicios. Los materiales todavía no tienen endpoints REST.
+`instance` identifica cada error y cambia en cada respuesta. El repositorio es compartido entre peticiones de una misma ejecución, sin persistencia entre reinicios.
+
+## API de materiales
+
+Estas rutas utilizan el UUID de un aventurero creado previamente y el mismo repositorio en memoria.
+
+| Operación | Método y ruta | Cuerpo |
+| --- | --- | --- |
+| Consultar | `GET /api/adventurers/{id}/materials/{code}` | Sin cuerpo. |
+| Añadir | `POST /api/adventurers/{id}/materials/{code}/entries` | `{"amount":5}` |
+| Consumir | `POST /api/adventurers/{id}/materials/{code}/consumptions` | `{"amount":3}` |
+
+Las tres operaciones devuelven `200 OK`, `application/json` y la cantidad resultante:
+
+```json
+{
+  "adventurerId": "550e8400-e29b-41d4-a716-446655440000",
+  "materialCode": "ORE",
+  "quantity": 2
+}
+```
+
+Consultar un material sin existencias devuelve cero. Los códigos conservan exactamente sus mayúsculas y espacios: `ORE`, `ore` y ` ORE ` son distintos. Los espacios deben codificarse como `%20` en la URL. Un código vacío o en blanco no es válido.
+
+Ejemplo PowerShell, después de crear el aventurero del ejemplo anterior:
+
+```powershell
+$materialUrl = 'http://localhost:8080/api/adventurers/550e8400-e29b-41d4-a716-446655440000/materials/ORE'
+Invoke-RestMethod -Method Post -Uri "$materialUrl/entries" -ContentType 'application/json' -Body '{"amount":5}'
+Invoke-RestMethod -Method Post -Uri "$materialUrl/consumptions" -ContentType 'application/json' -Body '{"amount":3}'
+Invoke-RestMethod -Uri $materialUrl
+```
+
+El resultado final es un stock de 2 unidades.
+
+### Errores de materiales
+
+Se utiliza el mismo formato `application/problem+json` de la API de aventureros.
+
+| Estado | Motivo |
+| --- | --- |
+| 400 | UUID o código inválido; cantidad ausente, nula, cero, negativa, decimal o fuera de int; JSON mal formado. Las cantidades deben ser números JSON enteros, no cadenas ni booleanos. |
+| 404 | Aventurero inexistente. |
+| 409 | Stock insuficiente o desbordamiento al acumular cantidades. |
+| 415 | Content-Type no admitido; debe utilizarse application/json. |
+
+Una operación rechazada conserva las existencias. La cantidad máxima acumulada es `2147483647`.
+
+Los POST no son idempotentes: repetir una petición válida vuelve a añadir o consumir materiales. Los datos se pierden al reiniciar; esta versión no incorpora historial, control de concurrencia ni transacciones.

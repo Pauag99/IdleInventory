@@ -10,13 +10,17 @@ public final class MaterialStock {
 
     public void add(int amount) {
         requirePositive(amount);
-        quantity = Math.addExact(quantity, amount);
+        try {
+            quantity = Math.addExact(quantity, amount);
+        } catch (ArithmeticException exception) {
+            throw new MaterialStockOverflowException();
+        }
     }
 
     public void consume(int amount) {
         requirePositive(amount);
         if (amount > quantity) {
-            throw new IllegalStateException("Insufficient material stock");
+            throw new InsufficientMaterialStockException();
         }
         quantity -= amount;
     }
