@@ -14,6 +14,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class IdleInventoryApplicationTests {
 
+    @Test
+    void defaultHttpConfigurationReportsTemporaryStorage() {
+        var response = RestClient.create("http://localhost:" + port)
+                .get().uri("/api/config").retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+        assertThat(response).containsOnlyKeys("persistent").containsEntry("persistent", false);
+    }
+
 	@LocalServerPort
 	private int port;
 

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
 const source = await readFile(new URL("../../main/resources/static/app.js", import.meta.url), "utf8");
+const storageSource = await readFile(new URL("../../main/resources/static/storage.js", import.meta.url), "utf8");
 const id = "550e8400-e29b-41d4-a716-446655440000";
 
 class Element {
@@ -156,5 +157,24 @@ export async function runUiChecks() {
     release({ ok: true, status: 200 }); await first;
     assert.equal(h.el("movement-fields").disabled, false);
   });
+  for (const mode of [true, false, "unavailable"]) {
+    await check(`storage notice: ${mode}`, async () => {
+      const badge = new Element();
+      const description = new Element();
+      const storageContext = vm.createContext({
+        document: { getElementById: key => key === "storage-mode" ? badge : description },
+        AbortSignal: { timeout: () => undefined },
+        fetch: async path => {
+          assert.equal(path, "/api/config");
+          if (mode === "unavailable") throw new Error("offline");
+          return { ok: true, json: async () => ({ persistent: mode }) };
+        }
+      });
+      await vm.runInContext(storageSource, storageContext);
+      assert.equal(badge.textContent, mode === true ? "DATOS PERSISTENTES"
+        : mode === false ? "SESIÓN EN MEMORIA" : "ALMACENAMIENTO SIN CONFIRMAR");
+      assert.ok(description.textContent.length > 0);
+    });
+  }
   return passed;
 }

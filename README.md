@@ -10,7 +10,7 @@ El proyecto se desarrolla por fases y cada incremento se integra mediante issues
 
 ## Estado
 
-Base ejecutable con Java 21 y Spring Boot 4.2.0, con dominio de materiales, casos de uso y API REST de alta y consulta de aventureros. El almacenamiento actual es en memoria: los datos se pierden al reiniciar la aplicación.
+Base ejecutable con Java 21 y Spring Boot 4.2.0, dominio de materiales, casos de uso, API REST e interfaz web. El perfil por defecto guarda datos en memoria; el perfil `postgres` conserva aventureros y materiales en PostgreSQL entre reinicios.
 
 ## Stack previsto
 
@@ -25,7 +25,7 @@ Base ejecutable con Java 21 y Spring Boot 4.2.0, con dominio de materiales, caso
 
 ## PostgreSQL local y migraciones
 
-Este incremento prepara el esquema de PostgreSQL. **La aplicación sigue usando el repositorio en memoria incluso con el perfil `postgres`.** Los aventureros y materiales creados desde la web todavía se pierden al reiniciar. El adaptador de persistencia se implementará en otro incremento.
+El perfil `postgres` utiliza el adaptador JDBC para registrar y recuperar aventureros y guardar sus materiales. Los datos se conservan entre reinicios de la aplicación y del contenedor mientras se mantenga el volumen. El perfil por defecto mantiene el almacenamiento en memoria, sin necesitar PostgreSQL.
 
 Requisitos adicionales para esta sección: Docker Desktop con el motor Linux arrancado y Docker Compose.
 
@@ -81,7 +81,7 @@ $env:POSTGRES_TESTS = 'true'
 Remove-Item Env:POSTGRES_TESTS
 ```
 
-Las pruebas de PostgreSQL son optativas: la verificación normal no requiere Docker. Comprueban las migraciones, que una segunda ejecución no repita cambios, las restricciones y la preservación de códigos. Los datos de prueba se revierten al finalizar cada prueba.
+Las pruebas de PostgreSQL son optativas: la verificación normal no requiere Docker. Comprueban migraciones, restricciones, contrato JDBC, rollback, flujos HTTP y recuperación tras recrear la aplicación. Utilizan UUID propios y revierten las operaciones o retiran sus datos al terminar, sin vaciar las tablas existentes.
 
 ### Detener y conservar datos
 
@@ -96,7 +96,19 @@ Para recrear el contenedor conservando el volumen:
 docker compose up -d --force-recreate --wait
 ```
 
-El volumen conserva únicamente los datos escritos en PostgreSQL, no los datos del repositorio en memoria de la aplicación. `docker compose down` conserva el volumen; añadir `-v` lo elimina junto con sus datos.
+El volumen conserva únicamente los datos escritos con el perfil `postgres`, no los datos del perfil en memoria. No se transfieren automáticamente aventureros entre ambos modos. `docker compose down` conserva el volumen; añadir `-v` lo elimina junto con sus datos.
+
+### Adaptador de persistencia
+
+Ambos servicios utilizan el mismo puerto de repositorio. La configuración selecciona una única implementación: memoria sin `postgres` y JDBC al activar ese perfil. El dominio y los casos de uso no dependen de JDBC ni de Spring.
+
+El registro y la actualización guardan la identidad y el inventario dentro de una transacción. Si una escritura falla, se revierte la operación completa. Los UUID duplicados conservan el aventurero original; actualizar uno inexistente se rechaza.
+
+La consulta recupera identidad y materiales mediante una única sentencia parametrizada y reconstruye un objeto de dominio independiente. Las modificaciones solo se guardan mediante `update`. Las existencias cero no se guardan como materiales disponibles.
+
+Las transacciones protegen cada guardado, pero todavía no protegen el ciclo completo de lectura y modificación frente a actualizaciones concurrentes: dos operaciones sobre el mismo aventurero pueden sobrescribirse. No se incorpora idempotencia ni historial en este incremento.
+
+Para comprobar la persistencia manualmente: arranca con `postgres`, crea un aventurero y añade materiales, guarda su UUID, detén Java y vuelve a arrancar con el mismo perfil y base de datos. Utiliza **Cargar existente** para recuperar el mismo aventurero e inventario.
 
 ## Forma de trabajo
 
@@ -133,7 +145,9 @@ Abre `http://localhost:8080/` después de arrancar la aplicación. La página ut
 3. Introduce el código exacto, una cantidad entera positiva y la operación para registrar una entrada o un consumo.
 4. El inventario se actualiza tras una operación aceptada. **Actualizar** repite únicamente la consulta.
 
-Los datos son temporales y se pierden al reiniciar el servidor. Guarda el UUID para volver a cargar el aventurero durante la misma ejecución. Los materiales se muestran separados del futuro inventario de equipables.
+La cabecera y el aviso inferior muestran el modo de almacenamiento confirmado por el servidor. Con memoria, los datos se pierden al reiniciar; con PostgreSQL, se conservan. Guarda el UUID para cargar el aventurero posteriormente. Los materiales se muestran separados del futuro inventario de equipables.
+
+`GET /api/config` devuelve únicamente `{"persistent":false}` en memoria o `{"persistent":true}` con PostgreSQL, sin credenciales ni detalles de conexión. Si no puede consultarse, la interfaz indica que el almacenamiento no está confirmado.
 
 Si se acepta un movimiento pero falla la actualización del inventario, la página lo indica: utiliza **Actualizar** sin repetir el movimiento. Si no se puede confirmar la respuesta de un POST, su resultado es desconocido; consulta las existencias antes de repetirlo. La interfaz nunca reintenta movimientos automáticamente.
 
@@ -218,11 +232,11 @@ Los errores devuelven `application/problem+json`. Ejemplo para un aventurero ine
 }
 ```
 
-`instance` identifica cada error y cambia en cada respuesta. El repositorio es compartido entre peticiones de una misma ejecución, sin persistencia entre reinicios.
+`instance` identifica cada error y cambia en cada respuesta. El repositorio es compartido entre peticiones. La conservación entre reinicios depende del perfil de almacenamiento activo.
 
 ## API de materiales
 
-Estas rutas utilizan el UUID de un aventurero creado previamente y el mismo repositorio en memoria.
+Estas rutas utilizan el UUID de un aventurero creado previamente y el mismo repositorio que el servicio de aventureros, según el perfil activo.
 
 ### Consultar el inventario completo
 
@@ -292,4 +306,4 @@ Se utiliza el mismo formato `application/problem+json` de la API de aventureros.
 
 Una operación rechazada conserva las existencias. La cantidad máxima acumulada es `2147483647`.
 
-Los POST no son idempotentes: repetir una petición válida vuelve a añadir o consumir materiales. Los datos se pierden al reiniciar; esta versión no incorpora historial, control de concurrencia ni transacciones.
+Los POST no son idempotentes: repetir una petición válida vuelve a añadir o consumir materiales. El perfil PostgreSQL conserva los datos y hace cada guardado transaccional. Esta versión no incorpora historial ni protección contra actualizaciones concurrentes perdidas; el perfil por defecto continúa siendo temporal.

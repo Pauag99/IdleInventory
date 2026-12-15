@@ -1,0 +1,173 @@
+package com.idleinventory.adapter.out.postgres;
+
+import java.util.UUID;
+
+import com.idleinventory.application.AdventurerAlreadyExistsException;
+import com.idleinventory.application.AdventurerNotFoundException;
+import com.idleinventory.application.port.out.AdventurerRepository;
+import com.idleinventory.domain.Adventurer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import javax.sql.DataSource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@EnabledIfEnvironmentVariable(named = "POSTGRES_TESTS", matches = "true")
+@ActiveProfiles("postgres")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+class JdbcAdventurerRepositoryTest {
+
+    @Autowired private AdventurerRepository repository;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private DataSource dataSource;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private ApplicationContext context;
+    private final UUID id = UUID.randomUUID();
+    private final UUID otherId = UUID.randomUUID();
+
+    @AfterEach
+    void removeTestData() {
+        for (var testId : new UUID[]{id, otherId}) {
+            jdbc.update("DELETE FROM material_stocks WHERE adventurer_id = ?", testId);
+            jdbc.update("DELETE FROM adventurers WHERE id = ?", testId);
+        }
+    }
+
+    @Test
+    void profileProvidesOnlyJdbcRepository() {
+        assertThat(context.getBeansOfType(AdventurerRepository.class)).hasSize(1);
+        assertThat(repository).isInstanceOf(JdbcAdventurerRepository.class);
+    }
+
+    @Test
+    void registersAndLoadsCompleteIndependentAdventurer() {
+        var original = stocked();
+        repository.register(original);
+        original.addMaterial("ORE", 10);
+
+        var loaded = repository.findById(id).orElseThrow();
+        assertThat(loaded).isNotSameAs(original);
+        assertThat(loaded.id()).isEqualTo(id);
+        assertThat(loaded.name()).isEqualTo("Ada");
+        assertThat(loaded.materialInventory()).containsEntry("ORE", 5).containsEntry("WOOD", 7);
+        loaded.consumeMaterial("ORE", 3);
+        assertThat(repository.findById(id).orElseThrow().materialQuantity("ORE")).isEqualTo(5);
+        repository.update(loaded);
+        loaded.addMaterial("ORE", 10);
+        assertThat(repository.findById(id).orElseThrow().materialQuantity("ORE")).isEqualTo(2);
+    }
+
+    @Test
+    void supportsEmptyInventoriesAndCompleteConsumption() {
+        repository.register(new Adventurer(id, "Ada"));
+        var loaded = repository.findById(id).orElseThrow();
+        assertThat(loaded.materialInventory()).isEmpty();
+        loaded.addMaterial("ORE", 5);
+        repository.update(loaded);
+        loaded.consumeMaterial("ORE", 5);
+        repository.update(loaded);
+
+        assertThat(repository.findById(id).orElseThrow().materialInventory()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_stocks WHERE adventurer_id = ?", Long.class, id)).isZero();
+    }
+
+    @Test
+    void duplicatePreservesOriginalIdentityAndMaterials() {
+        repository.register(stocked());
+        assertThatThrownBy(() -> repository.register(new Adventurer(id, "Replacement")))
+                .isInstanceOf(AdventurerAlreadyExistsException.class);
+
+        var original = repository.findById(id).orElseThrow();
+        assertThat(original.name()).isEqualTo("Ada");
+        assertThat(original.materialQuantity("ORE")).isEqualTo(5);
+    }
+
+    @Test
+    void missingAdventurerIsNotCreatedByUpdate() {
+        assertThat(repository.findById(id)).isEmpty();
+        assertThatThrownBy(() -> repository.update(stocked())).isInstanceOf(AdventurerNotFoundException.class);
+        assertThat(repository.findById(id)).isEmpty();
+    }
+
+    @Test
+    void rejectsNullArguments() {
+        assertThatThrownBy(() -> repository.register(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> repository.update(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> repository.findById(null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void preservesExactCodesSqlCharactersAndIsolationBetweenAdventurers() {
+        var first = stocked();
+        for (var code : new String[]{"ore", " ORE ", "x'; DROP TABLE adventurers; --"}) first.addMaterial(code, 1);
+        repository.register(first);
+        var other = new Adventurer(otherId, "Lin's adventurer");
+        other.addMaterial("ORE", 9);
+        repository.register(other);
+        var changed = repository.findById(id).orElseThrow();
+        changed.consumeMaterial("ORE", 3);
+        repository.update(changed);
+
+        assertThat(repository.findById(id).orElseThrow().materialInventory()).isEqualTo(changed.materialInventory());
+        assertThat(repository.findById(otherId).orElseThrow().materialQuantity("ORE")).isEqualTo(9);
+        assertThat(repository.findById(otherId).orElseThrow().name()).isEqualTo("Lin's adventurer");
+    }
+
+    @Test
+    void failedRegistrationRollsBackIdentityAndPreviouslyInsertedMaterials() {
+        var adventurer = stocked();
+        adventurer.addMaterial("ZZFAIL", 1);
+
+        assertThatThrownBy(() -> failingRepository().register(adventurer))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .isNotInstanceOf(AdventurerAlreadyExistsException.class);
+
+        assertThat(repository.findById(id)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_stocks WHERE adventurer_id = ?", Long.class, id)).isZero();
+    }
+
+    @Test
+    void failedUpdateRestoresIdentityAndAllOriginalMaterials() {
+        repository.register(stocked());
+        var replacement = new Adventurer(id, "Changed name");
+        replacement.addMaterial("A", 1);
+        replacement.addMaterial("ZZFAIL", 1);
+
+        assertThatThrownBy(() -> failingRepository().update(replacement)).isInstanceOf(DataIntegrityViolationException.class);
+
+        var original = repository.findById(id).orElseThrow();
+        assertThat(original.name()).isEqualTo("Ada");
+        assertThat(original.materialInventory()).isEqualTo(stocked().materialInventory());
+    }
+
+    private Adventurer stocked() {
+        var adventurer = new Adventurer(id, "Ada");
+        adventurer.addMaterial("ORE", 5);
+        adventurer.addMaterial("WOOD", 7);
+        return adventurer;
+    }
+
+    private JdbcAdventurerRepository failingRepository() {
+        // Inject a write failure after real writes, without adding constraints to a shared database.
+        var failingJdbc = new JdbcTemplate(dataSource) {
+            @Override
+            public int update(String sql, Object... args) {
+                if (sql.startsWith("INSERT INTO material_stocks") && "ZZFAIL".equals(args[1])) {
+                    throw new DataIntegrityViolationException("Injected material write failure");
+                }
+                return super.update(sql, args);
+            }
+        };
+        return new JdbcAdventurerRepository(failingJdbc, transactionManager);
+    }
+}

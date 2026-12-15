@@ -7,9 +7,10 @@
   <title>IdleInventory · Almacén de materiales</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
+  <script src="/storage.js" defer></script>
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="/">▧ <span>IdleInventory</span></a><span class="environment">PROTOTIPO · EN MEMORIA</span></header>
+  <header class="topbar"><a class="brand" href="/">▧ <span>IdleInventory</span></a><span class="environment" id="storage-mode">CONSULTANDO ALMACENAMIENTO</span></header>
   <main>
     <div class="workspace">
       <section class="card identity" aria-labelledby="identity-title">
@@ -44,7 +45,7 @@
         <div id="movement-message" class="message" role="status" aria-live="polite"></div>
       </section>
     </div>
-    <footer><span class="dot" aria-hidden="true"></span>Sesión temporal. Los datos se pierden al reiniciar el servidor. Guarda tu UUID para volver a cargar el aventurero durante esta ejecución.</footer>
+    <footer><span class="dot" aria-hidden="true"></span><span id="storage-description" role="status">Consultando si los datos se conservan al reiniciar el servidor.</span></footer>
   </main>
 </body>
 </html>

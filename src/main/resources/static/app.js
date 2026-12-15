@@ -75,7 +75,7 @@ function activate(adventurer) {
 function errorText(error, context) {
   if (error.status === 0) return "No hay respuesta confirmada. Comprueba la conexión.";
   if (error.status === 400) return "Datos no válidos. Comprueba el UUID y los campos del formulario.";
-  if (error.status === 404) return "El aventurero no existe. Puede haberse reiniciado el servidor.";
+  if (error.status === 404) return "El aventurero no existe en el almacenamiento activo. Comprueba el UUID.";
   if (error.status === 409 && context === "identity") return "Ese UUID ya está registrado. Utiliza Cargar existente.";
   if (error.status === 409) return error.message.includes("maximum")
     ? "La entrada supera el máximo de existencias (2147483647)."
