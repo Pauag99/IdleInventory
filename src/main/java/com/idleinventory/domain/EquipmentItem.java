@@ -23,6 +23,12 @@ public final class EquipmentItem {
         return id;
     }
 
+    public EquipmentItem copy() {
+        var copy = new EquipmentItem(id, equipmentCode);
+        copy.locked = locked;
+        return copy;
+    }
+
     public String equipmentCode() {
         return equipmentCode;
     }
