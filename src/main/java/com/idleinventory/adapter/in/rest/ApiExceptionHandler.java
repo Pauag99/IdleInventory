@@ -9,6 +9,9 @@ import com.idleinventory.application.AdventurerVersionConflictException;
 import com.idleinventory.application.IdempotencyConflictException;
 import com.idleinventory.domain.InsufficientMaterialStockException;
 import com.idleinventory.domain.MaterialStockOverflowException;
+import com.idleinventory.domain.EquipmentItemAlreadyExistsException;
+import com.idleinventory.domain.EquipmentItemNotFoundException;
+import com.idleinventory.domain.EquipmentItemLockedException;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -17,6 +20,27 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(EquipmentItemAlreadyExistsException.class)
+    public ResponseEntity<Object> equipmentDuplicate(EquipmentItemAlreadyExistsException exception) {
+        return equipmentProblem(HttpStatus.CONFLICT, "Equipment item already exists.", "equipment-duplicate");
+    }
+
+    @ExceptionHandler(EquipmentItemNotFoundException.class)
+    public ResponseEntity<Object> equipmentNotFound(EquipmentItemNotFoundException exception) {
+        return equipmentProblem(HttpStatus.NOT_FOUND, "Equipment item not found.", "equipment-not-found");
+    }
+
+    @ExceptionHandler(EquipmentItemLockedException.class)
+    public ResponseEntity<Object> equipmentLocked(EquipmentItemLockedException exception) {
+        return equipmentProblem(HttpStatus.CONFLICT, "Locked equipment item cannot be removed.", "equipment-locked");
+    }
+
+    private static ResponseEntity<Object> equipmentProblem(HttpStatus status, String detail, String type) {
+        var body = details(status, detail);
+        body.setType(URI.create("urn:idleinventory:problem:" + type));
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body);
+    }
 
     @ExceptionHandler(IdempotencyConflictException.class)
     public ResponseEntity<Object> idempotencyConflict(IdempotencyConflictException exception) {
