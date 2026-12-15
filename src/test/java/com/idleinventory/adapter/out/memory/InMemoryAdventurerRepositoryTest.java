@@ -13,6 +13,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class InMemoryAdventurerRepositoryTest {
+    @Test void idempotencyReplaysOriginalResultAndRejectsConflictingData() {
+        com.idleinventory.support.IdempotencyChecks.replayAndConflicts(new InMemoryAdventurerRepository(), UUID.randomUUID(), UUID.randomUUID());
+    }
+    @Test void rejectedMovementsDoNotReserveIdempotencyKey() {
+        com.idleinventory.support.IdempotencyChecks.rejectionsDoNotReserveKey(new InMemoryAdventurerRepository(), UUID.randomUUID());
+    }
+    @Test void simultaneousIdenticalKeysApplyOnce() throws Exception {
+        com.idleinventory.support.IdempotencyChecks.simultaneousIdenticalKey(new InMemoryAdventurerRepository(), UUID.randomUUID());
+    }
+    @Test void simultaneousIncompatibleKeysRejectOneRequest() throws Exception {
+        com.idleinventory.support.IdempotencyChecks.simultaneousIncompatibleKey(new InMemoryAdventurerRepository(), UUID.randomUUID());
+    }
+    @Test void differentKeysStillRejectStaleSnapshots() throws Exception {
+        com.idleinventory.support.IdempotencyChecks.differentKeysKeepOptimisticLocking(new InMemoryAdventurerRepository(), UUID.randomUUID());
+    }
 
     @Test
     void coordinatedConcurrentUpdatesPreserveTheWinner() throws Exception {

@@ -67,7 +67,7 @@ class ConcurrentMaterialHttpTest {
 
     private HttpRequest post(String path, String body) {
         return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
+                .header("Idempotency-Key", UUID.randomUUID().toString()).header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
     }
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -84,6 +84,18 @@ class ConcurrentMaterialHttpTest {
         CoordinatedRepository(AdventurerRepository delegate) { this.delegate = delegate; }
         public void register(Adventurer adventurer) { delegate.register(adventurer); }
         public void update(Adventurer adventurer, long expectedVersion) { delegate.update(adventurer, expectedVersion); }
+        public com.idleinventory.application.port.in.MaterialView executeMovement(
+                com.idleinventory.application.port.out.MaterialMovement movement,
+                java.util.function.Function<VersionedAdventurer, com.idleinventory.application.port.in.MaterialView> change) {
+            return delegate.executeMovement(movement, snapshot -> {
+                var current = barrier;
+                if (current != null) {
+                    try { current.await(10, TimeUnit.SECONDS); }
+                    catch (Exception exception) { throw new IllegalStateException(exception); }
+                }
+                return change.apply(snapshot);
+            });
+        }
         public Optional<VersionedAdventurer> findVersionedById(UUID id) {
             var snapshot = delegate.findVersionedById(id);
             var current = barrier;

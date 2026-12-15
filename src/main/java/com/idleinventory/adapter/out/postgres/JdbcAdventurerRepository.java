@@ -3,6 +3,10 @@ package com.idleinventory.adapter.out.postgres;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import com.idleinventory.application.port.in.MaterialView;
+import com.idleinventory.application.port.out.MaterialMovement;
+import com.idleinventory.application.port.out.MovementReceipt;
 
 import com.idleinventory.application.AdventurerAlreadyExistsException;
 import com.idleinventory.application.AdventurerNotFoundException;
@@ -24,6 +28,36 @@ public final class JdbcAdventurerRepository implements AdventurerRepository {
         this.jdbc = Objects.requireNonNull(jdbc, "JdbcTemplate must not be null");
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager,
                 "Transaction manager must not be null"));
+    }
+
+    @Override
+    public MaterialView executeMovement(MaterialMovement movement, Function<VersionedAdventurer, MaterialView> change) {
+        return transactions.execute(status -> {
+            // Avoid translating an unknown adventurer into a foreign-key failure.
+            if (jdbc.queryForObject("SELECT count(*) FROM adventurers WHERE id = ?", Long.class, movement.adventurerId()) == 0) {
+                throw new AdventurerNotFoundException(movement.adventurerId());
+            }
+            // The unique key waits for an in-flight identical key, also across application instances.
+            int claimed = jdbc.update("""
+                    INSERT INTO movement_receipts(adventurer_id, idempotency_key, operation, material_code, amount)
+                    VALUES (?, ?, ?, ?, ?) ON CONFLICT (adventurer_id, idempotency_key) DO NOTHING
+                    """, movement.adventurerId(), movement.key(), movement.operation().name(), movement.materialCode(), movement.amount());
+            if (claimed == 0) {
+                return jdbc.queryForObject("""
+                        SELECT operation, material_code, amount, result_quantity FROM movement_receipts
+                        WHERE adventurer_id = ? AND idempotency_key = ?
+                        """, (rows, index) -> new MovementReceipt(new MaterialMovement(movement.adventurerId(), movement.key(),
+                                MaterialMovement.Operation.valueOf(rows.getString("operation")), rows.getString("material_code"),
+                                rows.getInt("amount")), new MaterialView(movement.adventurerId(), rows.getString("material_code"),
+                                rows.getInt("result_quantity"))).replay(movement), movement.adventurerId(), movement.key());
+            }
+            var snapshot = findVersionedById(movement.adventurerId()).orElseThrow(() -> new AdventurerNotFoundException(movement.adventurerId()));
+            var result = change.apply(snapshot);
+            update(snapshot.adventurer(), snapshot.version());
+            jdbc.update("UPDATE movement_receipts SET result_quantity = ? WHERE adventurer_id = ? AND idempotency_key = ?",
+                    result.quantity(), movement.adventurerId(), movement.key());
+            return result;
+        });
     }
 
     @Override

@@ -2,10 +2,17 @@ package com.idleinventory.application.port.out;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
+import com.idleinventory.application.port.in.MaterialView;
 import com.idleinventory.domain.Adventurer;
 
 public interface AdventurerRepository {
+
+    /** Replays an accepted key or atomically saves the change, incremented version and receipt.
+     * The change runs only for a new key and must mutate the provided detached snapshot.
+     * Failures do not reserve the key. Different keys retain optimistic concurrency checks. */
+    MaterialView executeMovement(MaterialMovement movement, Function<VersionedAdventurer, MaterialView> change);
 
     /** Registers a new adventurer; rejects an existing id without replacing its data. */
     void register(Adventurer adventurer);

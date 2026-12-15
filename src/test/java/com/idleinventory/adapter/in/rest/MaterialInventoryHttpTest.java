@@ -109,7 +109,7 @@ class MaterialInventoryHttpTest {
 
     private HttpResponse<String> request(String method, String path, String body) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .header("Content-Type", "application/json")
+                .header("Idempotency-Key", UUID.randomUUID().toString()).header("Content-Type", "application/json")
                 .method(method, HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 }

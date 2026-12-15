@@ -4,10 +4,11 @@ const byId = (id) => document.getElementById(id);
 const ui = Object.fromEntries(["adventurer-form", "identity-fields", "adventurer-id", "adventurer-name",
   "generate-id", "identity-message", "retry-identity", "active-name", "active-id", "refresh",
   "inventory-message", "inventory-content", "movement-form", "movement-fields", "material-code",
-  "amount", "operation", "movement-message"].map((id) => [id, byId(id)]));
+  "amount", "operation", "movement-message", "retry-movement", "new-movement"].map((id) => [id, byId(id)]));
 let active = null;
 let busy = false;
 let retryId = null;
+let pendingMovement = null;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 class RequestError extends Error {
@@ -37,10 +38,14 @@ function message(element, text, kind = "") {
 
 function setBusy(value) {
   busy = value;
-  ui["identity-fields"].disabled = value;
-  ui["movement-fields"].disabled = value || !active;
+  ui["identity-fields"].disabled = value || !!pendingMovement;
+  ui["movement-fields"].disabled = value || !active || !!pendingMovement;
   ui.refresh.disabled = value || !active;
-  ui["retry-identity"].disabled = value;
+  ui["retry-identity"].disabled = value || !!pendingMovement;
+  ui["retry-movement"].disabled = value;
+  ui["new-movement"].disabled = value;
+  ui["retry-movement"].hidden = !pendingMovement;
+  ui["new-movement"].hidden = !pendingMovement;
 }
 
 function empty(title, detail) {
@@ -73,6 +78,9 @@ function activate(adventurer) {
 }
 
 function errorText(error, context) {
+  if (error.type === "urn:idleinventory:problem:idempotency-conflict") {
+    return "La clave de este movimiento ya corresponde a otros datos. No se ha aplicado este envío. Consulta el inventario antes de preparar otro movimiento.";
+  }
   if (error.type === "urn:idleinventory:problem:concurrent-modification") {
     return "Las existencias han cambiado desde otra operación. Pulsa Actualizar para consultar el inventario antes de registrar un nuevo movimiento.";
   }
@@ -140,7 +148,7 @@ function renderInventory(materials) {
 }
 
 async function selectAdventurer(action, id, name) {
-  if (busy) return;
+  if (busy || pendingMovement) return;
   clearActive();
   setBusy(true);
   retryId = null;
@@ -188,9 +196,37 @@ ui.refresh.addEventListener("click", async () => {
   setBusy(true);
   try { await refreshInventory(); } finally { setBusy(false); }
 });
+async function sendMovement(movement) {
+  setBusy(true);
+  message(ui["movement-message"], "Registrando movimiento…", "pending");
+  try {
+    await request(`/api/adventurers/${movement.id}/materials/${encodeURIComponent(movement.code)}/${movement.operation}`, {
+      method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": movement.key },
+      body: JSON.stringify({ amount: movement.amount }) });
+    pendingMovement = null;
+    const refreshed = await refreshInventory();
+    message(ui["movement-message"], refreshed ? "Movimiento registrado. Existencias actualizadas."
+      : "Movimiento aceptado, pero no se pudo actualizar el inventario. Pulsa Actualizar; no repitas el movimiento.", refreshed ? "" : "warning");
+  } catch (error) {
+    const uncertain = error.status === 0 || error.status >= 500;
+    pendingMovement = uncertain ? movement : null;
+    message(ui["movement-message"], uncertain
+      ? `Resultado del movimiento desconocido: ${movement.operation === "entries" ? "entrada" : "consumo"} de ${movement.amount} ${movement.code}. Puede haberse aplicado. Actualiza la consulta o pulsa Reenviar el mismo movimiento para resolverlo sin duplicarlo. No cierres esta página si quieres conservar el reenvío.`
+      : errorText(error, "movement"), "error");
+  } finally { setBusy(false); }
+}
+ui["retry-movement"].addEventListener("click", async () => {
+  if (!busy && pendingMovement) await sendMovement(pendingMovement);
+});
+ui["new-movement"].addEventListener("click", () => {
+  if (busy || !pendingMovement) return;
+  pendingMovement = null;
+  setBusy(false);
+  message(ui["movement-message"], "El movimiento anterior sigue sin confirmar. Consulta las existencias antes de registrar otro: una clave nueva no evita repetir su efecto.", "warning");
+});
 ui["movement-form"].addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (busy || !active) return;
+  if (busy || !active || pendingMovement) return;
   const code = ui["material-code"].value;
   const amount = Number(ui.amount.value);
   if (!code.trim() || !Number.isInteger(amount) || amount <= 0 || amount > 2147483647) {
@@ -198,17 +234,5 @@ ui["movement-form"].addEventListener("submit", async (event) => {
     return;
   }
   const operation = ui.operation.value;
-  setBusy(true);
-  message(ui["movement-message"], "Registrando movimiento…", "pending");
-  try {
-    await request(`/api/adventurers/${active.id}/materials/${encodeURIComponent(code)}/${operation}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount }) });
-    const refreshed = await refreshInventory();
-    message(ui["movement-message"], refreshed ? "Movimiento registrado. Existencias actualizadas."
-      : "Movimiento aceptado, pero no se pudo actualizar el inventario. Pulsa Actualizar; no repitas el movimiento.", refreshed ? "" : "warning");
-  } catch (error) {
-    message(ui["movement-message"], error.status === 0
-      ? "Resultado del movimiento desconocido: puede haberse aplicado. Pulsa Actualizar para comprobar las existencias antes de repetirlo."
-      : errorText(error, "movement"), "error");
-  } finally { setBusy(false); }
+  await sendMovement(Object.freeze({ id: active.id, code, amount, operation, key: crypto.randomUUID() }));
 });

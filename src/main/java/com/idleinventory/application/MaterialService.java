@@ -11,7 +11,7 @@ import com.idleinventory.application.port.in.GetMaterialInventoryUseCase;
 import com.idleinventory.application.port.in.MaterialInventoryView;
 import com.idleinventory.application.port.in.MaterialInventoryItem;
 import com.idleinventory.application.port.out.AdventurerRepository;
-import com.idleinventory.application.port.out.VersionedAdventurer;
+import com.idleinventory.application.port.out.MaterialMovement;
 import com.idleinventory.domain.Adventurer;
 
 public final class MaterialService implements GetMaterialUseCase, AddMaterialUseCase, ConsumeMaterialUseCase,
@@ -38,24 +38,21 @@ public final class MaterialService implements GetMaterialUseCase, AddMaterialUse
     }
 
     @Override
-    public MaterialView addMaterial(UUID adventurerId, String materialCode, int amount) {
-        var stored = findForUpdate(adventurerId);
-        stored.adventurer().addMaterial(materialCode, amount);
-        repository.update(stored.adventurer(), stored.version());
-        return viewOf(stored.adventurer(), materialCode);
+    public MaterialView addMaterial(UUID adventurerId, String materialCode, int amount, UUID idempotencyKey) {
+        var movement = new MaterialMovement(adventurerId, idempotencyKey, MaterialMovement.Operation.ENTRY, materialCode, amount);
+        return repository.executeMovement(movement, stored -> {
+            stored.adventurer().addMaterial(materialCode, amount);
+            return viewOf(stored.adventurer(), materialCode);
+        });
     }
 
     @Override
-    public MaterialView consumeMaterial(UUID adventurerId, String materialCode, int amount) {
-        var stored = findForUpdate(adventurerId);
-        stored.adventurer().consumeMaterial(materialCode, amount);
-        repository.update(stored.adventurer(), stored.version());
-        return viewOf(stored.adventurer(), materialCode);
-    }
-
-    private VersionedAdventurer findForUpdate(UUID id) {
-        if (id == null) throw new IllegalArgumentException("Adventurer id must not be null");
-        return repository.findVersionedById(id).orElseThrow(() -> new AdventurerNotFoundException(id));
+    public MaterialView consumeMaterial(UUID adventurerId, String materialCode, int amount, UUID idempotencyKey) {
+        var movement = new MaterialMovement(adventurerId, idempotencyKey, MaterialMovement.Operation.CONSUMPTION, materialCode, amount);
+        return repository.executeMovement(movement, stored -> {
+            stored.adventurer().consumeMaterial(materialCode, amount);
+            return viewOf(stored.adventurer(), materialCode);
+        });
     }
 
     private Adventurer find(UUID id) {

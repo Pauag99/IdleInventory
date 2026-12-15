@@ -22,11 +22,13 @@ class PostgresRestartTest {
     @Test
     void dataSurvivesClosingAndRecreatingApplicationContext() {
         var id = UUID.randomUUID();
+        var entryKey = UUID.randomUUID();
+        var consumptionKey = UUID.randomUUID();
         try (var first = new SpringApplicationBuilder(IdleInventoryApplication.class)
                 .profiles("postgres").web(WebApplicationType.NONE).run()) {
             first.getBean(CreateAdventurerUseCase.class).create(id, "Restart test");
-            first.getBean(AddMaterialUseCase.class).addMaterial(id, "ORE", 5);
-            first.getBean(ConsumeMaterialUseCase.class).consumeMaterial(id, "ORE", 3);
+            first.getBean(AddMaterialUseCase.class).addMaterial(id, "ORE", 5, entryKey);
+            first.getBean(ConsumeMaterialUseCase.class).consumeMaterial(id, "ORE", 3, consumptionKey);
         }
 
         try (var second = new SpringApplicationBuilder(IdleInventoryApplication.class)
@@ -34,6 +36,11 @@ class PostgresRestartTest {
             try {
                 assertThat(second.getBean(GetAdventurerUseCase.class).get(id).name()).isEqualTo("Restart test");
                 assertThat(second.getBean(GetMaterialUseCase.class).getMaterial(id, "ORE").quantity()).isEqualTo(2);
+                assertThat(second.getBean(AddMaterialUseCase.class).addMaterial(id, "ORE", 5, entryKey).quantity()).isEqualTo(5);
+                assertThat(second.getBean(ConsumeMaterialUseCase.class).consumeMaterial(id, "ORE", 3, consumptionKey).quantity()).isEqualTo(2);
+                assertThat(second.getBean(GetMaterialUseCase.class).getMaterial(id, "ORE").quantity()).isEqualTo(2);
+                assertThat(second.getBean(com.idleinventory.application.port.out.AdventurerRepository.class)
+                        .findVersionedById(id).orElseThrow().version()).isEqualTo(2);
             } finally {
                 var jdbc = second.getBean(JdbcTemplate.class);
                 jdbc.update("DELETE FROM material_stocks WHERE adventurer_id = ?", id);

@@ -149,7 +149,7 @@ class MaterialHttpTest {
 
     private HttpResponse<String> send(String method, String path, String body, String type) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .header("Content-Type", type)
+                .header("Idempotency-Key", UUID.randomUUID().toString()).header("Content-Type", type)
                 .method(method, HttpRequest.BodyPublishers.ofString(body)).build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }

@@ -22,13 +22,13 @@ class MaterialUseCasesTest {
         adventurers.create(id, "Ada");
         assertThat(materials.getMaterial(id, "ORE").quantity()).isZero();
 
-        var added = materials.addMaterial(id, "ORE", 5);
+        var added = materials.addMaterial(id, "ORE", 5, UUID.randomUUID());
         var otherService = new MaterialService(repository);
         assertThat(otherService.getMaterial(id, "ORE")).isEqualTo(new MaterialView(id, "ORE", 5));
-        assertThat(otherService.consumeMaterial(id, "ORE", 3).quantity()).isEqualTo(2);
+        assertThat(otherService.consumeMaterial(id, "ORE", 3, UUID.randomUUID()).quantity()).isEqualTo(2);
         assertThat(materials.getMaterial(id, "ORE").quantity()).isEqualTo(2);
         assertThat(added.quantity()).isEqualTo(5);
-        materials.consumeMaterial(id, "ORE", 2);
+        materials.consumeMaterial(id, "ORE", 2, UUID.randomUUID());
         assertThat(otherService.getMaterial(id, "ORE").quantity()).isZero();
     }
 
@@ -37,15 +37,15 @@ class MaterialUseCasesTest {
         var otherId = UUID.randomUUID();
         adventurers.create(id, "Ada");
         adventurers.create(otherId, "Lin");
-        materials.addMaterial(id, "ORE", 5);
-        materials.addMaterial(id, "WOOD", 7);
-        materials.addMaterial(otherId, "ORE", 9);
-        materials.consumeMaterial(id, "ORE", 3);
+        materials.addMaterial(id, "ORE", 5, UUID.randomUUID());
+        materials.addMaterial(id, "WOOD", 7, UUID.randomUUID());
+        materials.addMaterial(otherId, "ORE", 9, UUID.randomUUID());
+        materials.consumeMaterial(id, "ORE", 3, UUID.randomUUID());
 
-        assertThatThrownBy(() -> materials.consumeMaterial(id, "ORE", 3)).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> materials.addMaterial(id, "ORE", 0)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> materials.consumeMaterial(id, "WOOD", -1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> materials.addMaterial(id, " ", 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> materials.consumeMaterial(id, "ORE", 3, UUID.randomUUID())).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> materials.addMaterial(id, "ORE", 0, UUID.randomUUID())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> materials.consumeMaterial(id, "WOOD", -1, UUID.randomUUID())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> materials.addMaterial(id, " ", 1, UUID.randomUUID())).isInstanceOf(IllegalArgumentException.class);
         assertThat(materials.getMaterial(id, "ORE").quantity()).isEqualTo(2);
         assertThat(materials.getMaterial(id, "WOOD").quantity()).isEqualTo(7);
         assertThat(materials.getMaterial(otherId, "ORE").quantity()).isEqualTo(9);
@@ -54,10 +54,10 @@ class MaterialUseCasesTest {
     @Test
     void overflowAndMissingStockDoNotPersistChanges() {
         adventurers.create(id, "Ada");
-        materials.addMaterial(id, "ORE", Integer.MAX_VALUE);
+        materials.addMaterial(id, "ORE", Integer.MAX_VALUE, UUID.randomUUID());
 
-        assertThatThrownBy(() -> materials.addMaterial(id, "ORE", 1)).isInstanceOf(ArithmeticException.class);
-        assertThatThrownBy(() -> materials.consumeMaterial(id, "WOOD", 1)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> materials.addMaterial(id, "ORE", 1, UUID.randomUUID())).isInstanceOf(ArithmeticException.class);
+        assertThatThrownBy(() -> materials.consumeMaterial(id, "WOOD", 1, UUID.randomUUID())).isInstanceOf(IllegalStateException.class);
 
         assertThat(materials.getMaterial(id, "ORE").quantity()).isEqualTo(Integer.MAX_VALUE);
         assertThat(materials.getMaterial(id, "WOOD").quantity()).isZero();

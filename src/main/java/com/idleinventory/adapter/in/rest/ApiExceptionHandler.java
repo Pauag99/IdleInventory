@@ -6,6 +6,7 @@ import java.util.UUID;
 import com.idleinventory.application.AdventurerAlreadyExistsException;
 import com.idleinventory.application.AdventurerNotFoundException;
 import com.idleinventory.application.AdventurerVersionConflictException;
+import com.idleinventory.application.IdempotencyConflictException;
 import com.idleinventory.domain.InsufficientMaterialStockException;
 import com.idleinventory.domain.MaterialStockOverflowException;
 import org.springframework.http.*;
@@ -16,6 +17,13 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<Object> idempotencyConflict(IdempotencyConflictException exception) {
+        var body = details(HttpStatus.CONFLICT, "The idempotency key was already used for a different movement.");
+        body.setType(URI.create("urn:idleinventory:problem:idempotency-conflict"));
+        return ResponseEntity.status(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body);
+    }
 
     @ExceptionHandler(AdventurerVersionConflictException.class)
     public ResponseEntity<Object> versionConflict(AdventurerVersionConflictException exception) {
