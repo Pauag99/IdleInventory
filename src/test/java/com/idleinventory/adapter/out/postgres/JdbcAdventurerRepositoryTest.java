@@ -26,6 +26,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("postgres")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class JdbcAdventurerRepositoryTest {
+    @Test void equipmentRoundTripAndIsolation() {
+        com.idleinventory.support.EquipmentRepositoryChecks.roundTripAndIsolation(repository, id, otherId);
+    }
+    @Test void materialMovementsAndReplaysPreserveEquipment() {
+        com.idleinventory.support.EquipmentRepositoryChecks.movementsAndReplaysPreserveEquipment(repository, id);
+    }
+    @Test void staleUpdatePreservesAcceptedEquipment() {
+        com.idleinventory.support.EquipmentRepositoryChecks.staleUpdateCannotOverwriteEquipment(repository, id);
+    }
     @Test void idempotencyReplaysOriginalResultAndRejectsConflictingData() {
         com.idleinventory.support.IdempotencyChecks.replayAndConflicts(repository, id, otherId);
     }
@@ -194,7 +203,8 @@ class JdbcAdventurerRepositoryTest {
 
     @Test
     void failureSavingReceiptRollsBackStockVersionAndClaim() {
-        repository.register(stocked());
+        var originalState = com.idleinventory.support.EquipmentRepositoryChecks.stocked(id);
+        repository.register(originalState);
         var key = UUID.randomUUID();
         var failingJdbc = new JdbcTemplate(dataSource) {
             @Override public int update(String sql, Object... args) {
@@ -208,6 +218,8 @@ class JdbcAdventurerRepositoryTest {
         assertThatThrownBy(() -> failing.addMaterial(id, "ORE", 3, key)).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(repository.findById(id).orElseThrow().materialInventory()).isEqualTo(stocked().materialInventory());
         assertThat(repository.findVersionedById(id).orElseThrow().version()).isZero();
+        assertThat(com.idleinventory.support.EquipmentRepositoryChecks.pieces(repository.findById(id).orElseThrow()))
+                .isEqualTo(com.idleinventory.support.EquipmentRepositoryChecks.pieces(originalState));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM movement_receipts WHERE adventurer_id = ?", Long.class, id)).isZero();
         assertThat(new com.idleinventory.application.MaterialService(repository).addMaterial(id, "ORE", 3, key).quantity()).isEqualTo(8);
     }
@@ -222,5 +234,58 @@ class JdbcAdventurerRepositoryTest {
         assertThat(repository.findVersionedById(id).orElseThrow().version()).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM movement_receipts WHERE adventurer_id = ?", Long.class, id)).isZero();
         assertThat(new com.idleinventory.application.MaterialService(repository).addMaterial(id, "ZZFAIL", 1, key).quantity()).isEqualTo(1);
+    }
+
+    @Test void equipmentFailureRollsBackRegistrationCompletely() {
+        var initial = com.idleinventory.support.EquipmentRepositoryChecks.stocked(id);
+        initial.addEquipment(new com.idleinventory.domain.EquipmentItem(UUID.randomUUID(), "ZZFAIL"));
+        assertThatThrownBy(() -> failingEquipmentRepository().register(initial)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(repository.findById(id)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_stocks WHERE adventurer_id = ?", Long.class, id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM equipment_items WHERE adventurer_id = ?", Long.class, id)).isZero();
+    }
+
+    @Test void equipmentFailureRestoresIdentityMaterialsEquipmentAndVersion() {
+        var original = com.idleinventory.support.EquipmentRepositoryChecks.stocked(id);
+        repository.register(original);
+        var changed = new Adventurer(id, "Changed name");
+        changed.addMaterial("OTHER", 2);
+        changed.addEquipment(new com.idleinventory.domain.EquipmentItem(UUID.fromString("00000000-0000-0000-0000-000000000001"), "A"));
+        changed.addEquipment(new com.idleinventory.domain.EquipmentItem(UUID.fromString("00000000-0000-0000-0000-000000000002"), "ZZFAIL"));
+        assertThatThrownBy(() -> failingEquipmentRepository().update(changed, 0)).isInstanceOf(DataIntegrityViolationException.class);
+        var saved = repository.findVersionedById(id).orElseThrow();
+        assertThat(saved.version()).isZero();
+        assertThat(saved.adventurer().name()).isEqualTo(original.name());
+        assertThat(saved.adventurer().materialInventory()).isEqualTo(original.materialInventory());
+        assertThat(com.idleinventory.support.EquipmentRepositoryChecks.pieces(saved.adventurer()))
+                .isEqualTo(com.idleinventory.support.EquipmentRepositoryChecks.pieces(original));
+    }
+
+    @Test void equipmentFailureDuringMovementRollsBackStockVersionAndReceipt() {
+        var original = com.idleinventory.support.EquipmentRepositoryChecks.stocked(id);
+        original.addEquipment(new com.idleinventory.domain.EquipmentItem(UUID.randomUUID(), "ZZFAIL"));
+        repository.register(original);
+        var key = UUID.randomUUID();
+        var service = new com.idleinventory.application.MaterialService(failingEquipmentRepository());
+        assertThatThrownBy(() -> service.addMaterial(id, "ORE", 3, key)).isInstanceOf(DataIntegrityViolationException.class);
+        var saved = repository.findVersionedById(id).orElseThrow();
+        assertThat(saved.version()).isZero();
+        assertThat(saved.adventurer().materialInventory()).isEqualTo(original.materialInventory());
+        assertThat(com.idleinventory.support.EquipmentRepositoryChecks.pieces(saved.adventurer()))
+                .isEqualTo(com.idleinventory.support.EquipmentRepositoryChecks.pieces(original));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM movement_receipts WHERE adventurer_id = ?", Long.class, id)).isZero();
+        assertThat(new com.idleinventory.application.MaterialService(repository).addMaterial(id, "ORE", 3, key).quantity()).isEqualTo(8);
+    }
+
+    private JdbcAdventurerRepository failingEquipmentRepository() {
+        var failingJdbc = new JdbcTemplate(dataSource) {
+            @Override public int update(String sql, Object... args) {
+                if (sql.startsWith("INSERT INTO equipment_items") && "ZZFAIL".equals(args[2])) {
+                    throw new DataIntegrityViolationException("Injected equipment write failure");
+                }
+                return super.update(sql, args);
+            }
+        };
+        return new JdbcAdventurerRepository(failingJdbc, transactionManager);
     }
 }

@@ -12,6 +12,8 @@ El proyecto se desarrolla por fases y cada incremento se integra mediante issues
 
 Base ejecutable con Java 21 y Spring Boot 4.2.0, dominio de materiales, casos de uso, API REST e interfaz web. El perfil por defecto guarda datos en memoria; el perfil `postgres` conserva aventureros y materiales en PostgreSQL entre reinicios.
 
+El dominio también incorpora piezas de equipo individuales, con bloqueo frente al borrado, dentro del inventario de cada aventurero. Ambos repositorios conservan ese equipo junto con los materiales. Su gestión todavía no se expone mediante casos de uso, API ni interfaz web.
+
 ## Stack previsto
 
 - Java 21 LTS
@@ -66,6 +68,7 @@ Flyway aplica las migraciones SQL de `src/main/resources/db/migration` al arranc
 - `V2`: validación de nombres y códigos en blanco alineada con `String.isBlank()` de Java, incluidos espacios Unicode e independientemente de la colación.
 - `V3`: versión no negativa del aventurero para controlar actualizaciones concurrentes; los aventureros existentes empiezan en cero y conservan sus materiales.
 - `V4`: resultados de idempotencia por aventurero y clave UUID, sin modificar los aventureros ni materiales existentes.
+- `V5`: piezas de equipo por aventurero, con UUID, código exacto y bloqueo. Los aventureros existentes comienzan sin equipo y conservan materiales, versiones y resultados de idempotencia.
 
 `material_stocks` utiliza una clave por aventurero y código exacto. Los códigos distinguen mayúsculas y conservan sus espacios. La cantidad es un entero no nulo y no negativo.
 
@@ -106,7 +109,11 @@ Ambos servicios utilizan el mismo puerto de repositorio. La configuración selec
 
 El registro y la actualización guardan la identidad y el inventario dentro de una transacción. Si una escritura falla, se revierte la operación completa. Los UUID duplicados conservan el aventurero original; actualizar uno inexistente se rechaza.
 
-La consulta recupera identidad y materiales mediante una única sentencia parametrizada y reconstruye un objeto de dominio independiente. Las modificaciones solo se guardan mediante `update`. Las existencias cero no se guardan como materiales disponibles.
+La consulta recupera identidad, versión, materiales y equipo mediante una única sentencia parametrizada y reconstruye un objeto de dominio independiente. Las dos colecciones se leen con `UNION ALL`, sin cruzarlas entre sí para evitar duplicar filas. Las modificaciones de dominio solo se guardan explícitamente mediante el repositorio. Las existencias cero no se guardan como materiales disponibles.
+
+Cada aventurero mantiene el inventario de equipo privado, separado del almacén de materiales. Las consultas y las copias profundas conservan UUID, código y bloqueo sin compartir piezas mutables. La tabla `equipment_items` identifica cada pieza por la combinación de aventurero y UUID, exige códigos no nulos ni en blanco según el criterio de Java y conserva mayúsculas y espacios. No se comprueba unicidad de piezas entre aventureros ni se incorporan transferencias.
+
+Registrar o actualizar un aventurero guarda el estado completo: identidad, materiales y equipo. Un fallo revierte todas las escrituras y la versión; un conflicto mantiene íntegro el estado previamente aceptado. Los movimientos de materiales mantienen las piezas y sus bloqueos. Repetir un movimiento idempotente devuelve su resultado original sin cambiar materiales, equipo ni versión. En memoria, estas garantías incluyen el equipo gracias a las copias profundas del aventurero; en PostgreSQL, el equipo participa en la misma transacción del resto del estado.
 
 El puerto devuelve una instantánea del aventurero junto con su versión. Esta información de almacenamiento queda fuera del dominio. Cada actualización exige la versión leída y la incrementa solo si coincide con la almacenada. En memoria, la comparación y el guardado son atómicos; en PostgreSQL, la comprobación y el incremento forman parte de la misma transacción que guarda los materiales. Si el guardado falla, también se revierte la versión.
 

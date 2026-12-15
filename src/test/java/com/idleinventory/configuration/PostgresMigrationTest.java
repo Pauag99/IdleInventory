@@ -96,8 +96,8 @@ class PostgresMigrationTest {
     @Test
     void migrationsAreRecordedAndNotRepeated() throws SQLException {
         assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(flyway.info().applied()).hasSize(4);
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("4");
+        assertThat(flyway.info().applied()).hasSize(5);
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
         assertThat(repository).isInstanceOf(JdbcAdventurerRepository.class);
     }
 
@@ -149,6 +149,91 @@ class PostgresMigrationTest {
                     assertThat(rows.getString(1)).isEqualTo(expected);
                 }
                 assertThat(rows.next()).isFalse();
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {" ", "\t", "\n", "\u2003", "\u001c", "\u3000"})
+    void rejectsBlankOrNullEquipmentCodes(String code) throws SQLException {
+        rejects(code == null ? "23502" : "23514",
+                "INSERT INTO equipment_items VALUES (?, ?, ?, ?)", id, UUID.randomUUID(), code, false);
+    }
+
+    @Test void equipmentRequiresFieldsAndEnforcesOwnershipAndIdentity() throws SQLException {
+        var piece = UUID.randomUUID();
+        rejects("23502", "INSERT INTO equipment_items VALUES (?, ?, ?, ?)", null, piece, "SWORD", false);
+        rejects("23502", "INSERT INTO equipment_items VALUES (?, ?, ?, ?)", id, null, "SWORD", false);
+        rejects("23502", "INSERT INTO equipment_items VALUES (?, ?, ?, ?)", id, piece, "SWORD", null);
+        rejects("23503", "INSERT INTO equipment_items VALUES (?, ?, ?, ?)", UUID.randomUUID(), piece, "SWORD", false);
+        execute("INSERT INTO equipment_items VALUES (?, ?, ?, ?)", id, piece, " SWORD ", true);
+        rejects("23505", "INSERT INTO equipment_items VALUES (?, ?, ?, ?)", id, piece, "OTHER", false);
+        var other = UUID.randomUUID();
+        execute("INSERT INTO adventurers(id, name) VALUES (?, ?)", other, "Lin");
+        execute("INSERT INTO equipment_items VALUES (?, ?, ?, ?)", other, piece, "sword", false);
+        // A non-breaking space is not blank according to Java String.isBlank().
+        execute("INSERT INTO equipment_items VALUES (?, ?, ?, ?)", id, UUID.randomUUID(), "\u00a0", false);
+        try (var statement = connection.prepareStatement("SELECT equipment_code, locked FROM equipment_items WHERE adventurer_id = ? AND equipment_id = ?")) {
+            statement.setObject(1, id); statement.setObject(2, piece);
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(1)).isEqualTo(" SWORD ");
+                assertThat(rows.getBoolean(2)).isTrue();
+            }
+        }
+    }
+
+    @Test void equipmentMigrationPreservesExistingVersionMaterialsAndReceipts() throws SQLException {
+        String schema = "issue34_" + UUID.randomUUID().toString().replace("-", "");
+        var key = UUID.randomUUID();
+        try (var isolated = dataSource.getConnection()) {
+            var originalSchema = isolated.getSchema();
+            var migrationDataSource = new SingleConnectionDataSource(isolated, true);
+            try {
+                Flyway.configure().dataSource(migrationDataSource).schemas(schema).defaultSchema(schema).target("4").load().migrate();
+                isolated.setSchema(schema);
+                try (var insert = isolated.prepareStatement("INSERT INTO adventurers(id, name, version) VALUES (?, ?, ?)")) {
+                    insert.setObject(1, id); insert.setString(2, "Existing adventurer"); insert.setLong(3, 9); insert.executeUpdate();
+                }
+                try (var insert = isolated.prepareStatement("INSERT INTO material_stocks VALUES (?, ?, ?)")) {
+                    insert.setObject(1, id); insert.setString(2, "ORE"); insert.setInt(3, 5); insert.executeUpdate();
+                }
+                try (var insert = isolated.prepareStatement("INSERT INTO movement_receipts VALUES (?, ?, ?, ?, ?, ?)")) {
+                    insert.setObject(1, id); insert.setObject(2, key); insert.setString(3, "ENTRY");
+                    insert.setString(4, "ORE"); insert.setInt(5, 5); insert.setInt(6, 5); insert.executeUpdate();
+                }
+                var result = Flyway.configure().dataSource(migrationDataSource).schemas(schema).defaultSchema(schema).load().migrate();
+                assertThat(result.migrationsExecuted).isEqualTo(1);
+                isolated.setSchema(schema);
+                try (var statement = isolated.prepareStatement("""
+                        SELECT a.name, a.version, m.quantity, r.idempotency_key, r.operation,
+                               r.material_code, r.amount, r.result_quantity,
+                               (SELECT count(*) FROM equipment_items) AS equipment_count
+                        FROM adventurers a JOIN material_stocks m ON m.adventurer_id = a.id
+                        JOIN movement_receipts r ON r.adventurer_id = a.id WHERE a.id = ?
+                        """)) {
+                    statement.setObject(1, id);
+                    try (var rows = statement.executeQuery()) {
+                        assertThat(rows.next()).isTrue();
+                        assertThat(rows.getString("name")).isEqualTo("Existing adventurer");
+                        assertThat(rows.getLong("version")).isEqualTo(9);
+                        assertThat(rows.getInt("quantity")).isEqualTo(5);
+                        assertThat(rows.getObject("idempotency_key", UUID.class)).isEqualTo(key);
+                        assertThat(rows.getString("operation")).isEqualTo("ENTRY");
+                        assertThat(rows.getString("material_code")).isEqualTo("ORE");
+                        assertThat(rows.getInt("amount")).isEqualTo(5);
+                        assertThat(rows.getInt("result_quantity")).isEqualTo(5);
+                        assertThat(rows.getLong("equipment_count")).isZero();
+                        assertThat(rows.next()).isFalse();
+                    }
+                }
+            } finally {
+                isolated.setSchema(originalSchema);
+                try (var statement = isolated.createStatement()) {
+                    // Fixed prefix and generated hexadecimal digits only; never a user schema.
+                    statement.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+                }
             }
         }
     }

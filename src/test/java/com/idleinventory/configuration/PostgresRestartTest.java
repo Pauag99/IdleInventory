@@ -27,6 +27,11 @@ class PostgresRestartTest {
         try (var first = new SpringApplicationBuilder(IdleInventoryApplication.class)
                 .profiles("postgres").web(WebApplicationType.NONE).run()) {
             first.getBean(CreateAdventurerUseCase.class).create(id, "Restart test");
+            var repository = first.getBean(com.idleinventory.application.port.out.AdventurerRepository.class);
+            var loaded = repository.findVersionedById(id).orElseThrow();
+            loaded.adventurer().addEquipment(new com.idleinventory.domain.EquipmentItem(id, " SWORD "));
+            loaded.adventurer().lockEquipment(id);
+            repository.update(loaded.adventurer(), loaded.version());
             first.getBean(AddMaterialUseCase.class).addMaterial(id, "ORE", 5, entryKey);
             first.getBean(ConsumeMaterialUseCase.class).consumeMaterial(id, "ORE", 3, consumptionKey);
         }
@@ -40,7 +45,12 @@ class PostgresRestartTest {
                 assertThat(second.getBean(ConsumeMaterialUseCase.class).consumeMaterial(id, "ORE", 3, consumptionKey).quantity()).isEqualTo(2);
                 assertThat(second.getBean(GetMaterialUseCase.class).getMaterial(id, "ORE").quantity()).isEqualTo(2);
                 assertThat(second.getBean(com.idleinventory.application.port.out.AdventurerRepository.class)
-                        .findVersionedById(id).orElseThrow().version()).isEqualTo(2);
+                        .findVersionedById(id).orElseThrow().version()).isEqualTo(3);
+                var recovered = second.getBean(com.idleinventory.application.port.out.AdventurerRepository.class)
+                        .findById(id).orElseThrow();
+                assertThat(recovered.equipmentInventory()).hasSize(1);
+                assertThat(recovered.getEquipment(id).equipmentCode()).isEqualTo(" SWORD ");
+                assertThat(recovered.getEquipment(id).isLocked()).isTrue();
             } finally {
                 var jdbc = second.getBean(JdbcTemplate.class);
                 jdbc.update("DELETE FROM material_stocks WHERE adventurer_id = ?", id);

@@ -13,6 +13,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class InMemoryAdventurerRepositoryTest {
+    @Test void equipmentRoundTripAndIsolation() {
+        com.idleinventory.support.EquipmentRepositoryChecks.roundTripAndIsolation(new InMemoryAdventurerRepository(), UUID.randomUUID(), UUID.randomUUID());
+    }
+    @Test void materialMovementsAndReplaysPreserveEquipment() {
+        com.idleinventory.support.EquipmentRepositoryChecks.movementsAndReplaysPreserveEquipment(new InMemoryAdventurerRepository(), UUID.randomUUID());
+    }
+    @Test void staleUpdatePreservesAcceptedEquipment() {
+        com.idleinventory.support.EquipmentRepositoryChecks.staleUpdateCannotOverwriteEquipment(new InMemoryAdventurerRepository(), UUID.randomUUID());
+    }
     @Test void idempotencyReplaysOriginalResultAndRejectsConflictingData() {
         com.idleinventory.support.IdempotencyChecks.replayAndConflicts(new InMemoryAdventurerRepository(), UUID.randomUUID(), UUID.randomUUID());
     }

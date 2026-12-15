@@ -14,6 +14,7 @@ import com.idleinventory.application.AdventurerVersionConflictException;
 import com.idleinventory.application.port.out.VersionedAdventurer;
 import com.idleinventory.application.port.out.AdventurerRepository;
 import com.idleinventory.domain.Adventurer;
+import com.idleinventory.domain.EquipmentItem;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -70,6 +71,7 @@ public final class JdbcAdventurerRepository implements AdventurerRepository {
                 throw new AdventurerAlreadyExistsException(adventurer.id());
             }
             insertMaterials(adventurer);
+            insertEquipment(adventurer);
         });
     }
 
@@ -78,7 +80,8 @@ public final class JdbcAdventurerRepository implements AdventurerRepository {
         if (id == null) {
             throw new IllegalArgumentException("Adventurer id must not be null");
         }
-        // A single statement reads the identity and all materials from one database snapshot.
+        // UNION ALL reads the complete aggregate in one statement/snapshot without multiplying
+        // materials by equipment rows, as a join between both collections would do.
         ResultSetExtractor<Optional<VersionedAdventurer>> extractor = rows -> {
             if (!rows.next()) return Optional.empty();
             var adventurer = new Adventurer(rows.getObject("id", UUID.class), rows.getString("name"));
@@ -88,13 +91,24 @@ public final class JdbcAdventurerRepository implements AdventurerRepository {
                 if (code != null && rows.getInt("quantity") > 0) {
                     adventurer.addMaterial(code, rows.getInt("quantity"));
                 }
+                var itemId = rows.getObject("equipment_id", UUID.class);
+                if (itemId != null) {
+                    var item = new EquipmentItem(itemId, rows.getString("equipment_code"));
+                    if (rows.getBoolean("locked")) item.lock();
+                    adventurer.addEquipment(item);
+                }
             } while (rows.next());
             return Optional.of(new VersionedAdventurer(adventurer, version));
         };
         return jdbc.query("""
-                SELECT a.id, a.name, a.version, m.material_code, m.quantity
-                FROM adventurers a LEFT JOIN material_stocks m ON m.adventurer_id = a.id
-                WHERE a.id = ?
+                WITH target AS (SELECT id, name, version FROM adventurers WHERE id = ?)
+                SELECT a.id, a.name, a.version, m.material_code, m.quantity,
+                       NULL::uuid AS equipment_id, NULL::text AS equipment_code, NULL::boolean AS locked
+                FROM target a LEFT JOIN material_stocks m ON m.adventurer_id = a.id
+                UNION ALL
+                SELECT a.id, a.name, a.version, NULL::text, NULL::integer,
+                       e.equipment_id, e.equipment_code, e.locked
+                FROM target a JOIN equipment_items e ON e.adventurer_id = a.id
                 """, extractor, id);
     }
 
@@ -112,7 +126,9 @@ public final class JdbcAdventurerRepository implements AdventurerRepository {
                 throw new AdventurerVersionConflictException(adventurer.id());
             }
             jdbc.update("DELETE FROM material_stocks WHERE adventurer_id = ?", adventurer.id());
+            jdbc.update("DELETE FROM equipment_items WHERE adventurer_id = ?", adventurer.id());
             insertMaterials(adventurer);
+            insertEquipment(adventurer);
         });
     }
 
@@ -120,6 +136,12 @@ public final class JdbcAdventurerRepository implements AdventurerRepository {
         adventurer.materialInventory().forEach((code, quantity) -> jdbc.update(
                 "INSERT INTO material_stocks(adventurer_id, material_code, quantity) VALUES (?, ?, ?)",
                 adventurer.id(), code, quantity));
+    }
+
+    private void insertEquipment(Adventurer adventurer) {
+        adventurer.equipmentInventory().values().forEach(item -> jdbc.update(
+                "INSERT INTO equipment_items(adventurer_id, equipment_id, equipment_code, locked) VALUES (?, ?, ?, ?)",
+                adventurer.id(), item.id(), item.equipmentCode(), item.isLocked()));
     }
 
     private static void requireAdventurer(Adventurer adventurer) {

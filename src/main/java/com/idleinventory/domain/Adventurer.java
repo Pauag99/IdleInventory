@@ -8,6 +8,7 @@ public final class Adventurer {
     private final UUID id;
     private final String name;
     private final MaterialWarehouse warehouse;
+    private final EquipmentInventory equipment;
 
     public Adventurer(UUID id, String name) {
         if (id == null) {
@@ -19,12 +20,14 @@ public final class Adventurer {
         this.id = id;
         this.name = name;
         this.warehouse = new MaterialWarehouse();
+        this.equipment = new EquipmentInventory();
     }
 
     private Adventurer(Adventurer original) {
         this.id = original.id;
         this.name = original.name;
         this.warehouse = original.warehouse.copy();
+        this.equipment = original.equipment.copy();
     }
 
     public Adventurer copy() {
@@ -41,6 +44,30 @@ public final class Adventurer {
 
     public int materialQuantity(String materialCode) {
         return warehouse.quantity(materialCode);
+    }
+
+    public void addEquipment(EquipmentItem item) {
+        equipment.add(item);
+    }
+
+    public EquipmentItem getEquipment(UUID itemId) {
+        return equipment.get(itemId);
+    }
+
+    public SortedMap<UUID, EquipmentItem> equipmentInventory() {
+        return equipment.inventory();
+    }
+
+    public void lockEquipment(UUID itemId) {
+        equipment.lock(itemId);
+    }
+
+    public void unlockEquipment(UUID itemId) {
+        equipment.unlock(itemId);
+    }
+
+    public void removeEquipment(UUID itemId) {
+        equipment.remove(itemId);
     }
 
     public SortedMap<String, Integer> materialInventory() {

@@ -20,6 +20,8 @@ public final class OptimisticLockingChecks {
         var original = new Adventurer(id, "Ada");
         original.addMaterial("ORE", 10);
         original.addMaterial("WOOD", 7);
+        original.addEquipment(new com.idleinventory.domain.EquipmentItem(id, "SWORD"));
+        original.lockEquipment(id);
         repository.register(original);
         var barrier = new CyclicBarrier(2);
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -31,6 +33,7 @@ public final class OptimisticLockingChecks {
             var saved = repository.findVersionedById(id).orElseThrow();
             assertThat(saved.version()).isEqualTo(1);
             assertThat(saved.adventurer().materialInventory()).isEqualTo(winner.adventurer().materialInventory());
+            assertThat(EquipmentRepositoryChecks.pieces(saved.adventurer())).isEqualTo(EquipmentRepositoryChecks.pieces(winner.adventurer()));
 
             var stale = new Adventurer(id, "Stale replacement");
             stale.addMaterial("STALE", 99);
@@ -39,6 +42,7 @@ public final class OptimisticLockingChecks {
             assertThat(unchanged.version()).isEqualTo(1);
             assertThat(unchanged.adventurer().name()).isEqualTo("Ada");
             assertThat(unchanged.adventurer().materialInventory()).isEqualTo(saved.adventurer().materialInventory());
+            assertThat(EquipmentRepositoryChecks.pieces(unchanged.adventurer())).isEqualTo(EquipmentRepositoryChecks.pieces(saved.adventurer()));
             unchanged.adventurer().addMaterial("NEW", 1);
             repository.update(unchanged.adventurer(), unchanged.version());
             assertThat(repository.findVersionedById(id).orElseThrow().version()).isEqualTo(2);
@@ -51,6 +55,8 @@ public final class OptimisticLockingChecks {
         assertThat(loaded.version()).isZero();
         loaded.adventurer().consumeMaterial("ORE", amount);
         loaded.adventurer().addMaterial(code, 1);
+        loaded.adventurer().addEquipment(new com.idleinventory.domain.EquipmentItem(
+                UUID.nameUUIDFromBytes(code.getBytes(java.nio.charset.StandardCharsets.UTF_8)), code));
         barrier.await(10, TimeUnit.SECONDS);
         try {
             repository.update(loaded.adventurer(), loaded.version());
