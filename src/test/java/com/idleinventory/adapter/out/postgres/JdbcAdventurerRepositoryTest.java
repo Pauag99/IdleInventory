@@ -27,6 +27,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class JdbcAdventurerRepositoryTest {
 
+    @Test
+    void coordinatedConcurrentUpdatesPreserveTheWinner() throws Exception {
+        com.idleinventory.support.OptimisticLockingChecks.coordinatedUpdates(repository, id);
+    }
+
     @Autowired private AdventurerRepository repository;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private DataSource dataSource;
@@ -62,7 +67,7 @@ class JdbcAdventurerRepositoryTest {
         assertThat(loaded.materialInventory()).containsEntry("ORE", 5).containsEntry("WOOD", 7);
         loaded.consumeMaterial("ORE", 3);
         assertThat(repository.findById(id).orElseThrow().materialQuantity("ORE")).isEqualTo(5);
-        repository.update(loaded);
+        repository.update(loaded, 0);
         loaded.addMaterial("ORE", 10);
         assertThat(repository.findById(id).orElseThrow().materialQuantity("ORE")).isEqualTo(2);
     }
@@ -73,9 +78,9 @@ class JdbcAdventurerRepositoryTest {
         var loaded = repository.findById(id).orElseThrow();
         assertThat(loaded.materialInventory()).isEmpty();
         loaded.addMaterial("ORE", 5);
-        repository.update(loaded);
+        repository.update(loaded, 0);
         loaded.consumeMaterial("ORE", 5);
-        repository.update(loaded);
+        repository.update(loaded, 1);
 
         assertThat(repository.findById(id).orElseThrow().materialInventory()).isEmpty();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM material_stocks WHERE adventurer_id = ?", Long.class, id)).isZero();
@@ -95,14 +100,14 @@ class JdbcAdventurerRepositoryTest {
     @Test
     void missingAdventurerIsNotCreatedByUpdate() {
         assertThat(repository.findById(id)).isEmpty();
-        assertThatThrownBy(() -> repository.update(stocked())).isInstanceOf(AdventurerNotFoundException.class);
+        assertThatThrownBy(() -> repository.update(stocked(), 0)).isInstanceOf(AdventurerNotFoundException.class);
         assertThat(repository.findById(id)).isEmpty();
     }
 
     @Test
     void rejectsNullArguments() {
         assertThatThrownBy(() -> repository.register(null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> repository.update(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> repository.update(null, 0)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> repository.findById(null)).isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -116,7 +121,7 @@ class JdbcAdventurerRepositoryTest {
         repository.register(other);
         var changed = repository.findById(id).orElseThrow();
         changed.consumeMaterial("ORE", 3);
-        repository.update(changed);
+        repository.update(changed, 0);
 
         assertThat(repository.findById(id).orElseThrow().materialInventory()).isEqualTo(changed.materialInventory());
         assertThat(repository.findById(otherId).orElseThrow().materialQuantity("ORE")).isEqualTo(9);
@@ -143,11 +148,12 @@ class JdbcAdventurerRepositoryTest {
         replacement.addMaterial("A", 1);
         replacement.addMaterial("ZZFAIL", 1);
 
-        assertThatThrownBy(() -> failingRepository().update(replacement)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> failingRepository().update(replacement, 0)).isInstanceOf(DataIntegrityViolationException.class);
 
         var original = repository.findById(id).orElseThrow();
         assertThat(original.name()).isEqualTo("Ada");
         assertThat(original.materialInventory()).isEqualTo(stocked().materialInventory());
+        assertThat(repository.findVersionedById(id).orElseThrow().version()).isZero();
     }
 
     private Adventurer stocked() {

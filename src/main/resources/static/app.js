@@ -11,7 +11,7 @@ let retryId = null;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 class RequestError extends Error {
-  constructor(status, detail) { super(detail); this.status = status; }
+  constructor(status, detail, type) { super(detail); this.status = status; this.type = type; }
 }
 
 async function request(path, options = {}) {
@@ -24,7 +24,7 @@ async function request(path, options = {}) {
   }
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}));
-    throw new RequestError(response.status, problem.detail || "Respuesta inesperada del servidor.");
+    throw new RequestError(response.status, problem.detail || "Respuesta inesperada del servidor.", problem.type);
   }
   // A successful POST is already accepted, even if its response body cannot be read.
   return response;
@@ -73,6 +73,9 @@ function activate(adventurer) {
 }
 
 function errorText(error, context) {
+  if (error.type === "urn:idleinventory:problem:concurrent-modification") {
+    return "Las existencias han cambiado desde otra operación. Pulsa Actualizar para consultar el inventario antes de registrar un nuevo movimiento.";
+  }
   if (error.status === 0) return "No hay respuesta confirmada. Comprueba la conexión.";
   if (error.status === 400) return "Datos no válidos. Comprueba el UUID y los campos del formulario.";
   if (error.status === 404) return "El aventurero no existe en el almacenamiento activo. Comprueba el UUID.";

@@ -106,6 +106,17 @@ export async function runUiChecks() {
     assert.match(h.el("movement-message").textContent, /suficientes/);
     assert.equal(h.el("inventory-content").children[0], previous);
   });
+  await check("concurrent modification requests refresh without retrying movement", async () => {
+    const h = harness(); await h.activate();
+    const previous = h.el("inventory-content").children[0];
+    h.respond(409, { type: "urn:idleinventory:problem:concurrent-modification", detail: "Refresh" });
+    await h.movement("entries");
+    assert.match(h.el("movement-message").textContent, /han cambiado/);
+    assert.match(h.el("movement-message").textContent, /Actualizar/);
+    assert.equal(h.el("inventory-content").children[0], previous);
+    h.respond(200, { materials: [] }); await h.el("refresh").events.click();
+    assert.equal(h.calls.filter(c => c.options.method === "POST").length, 2);
+  });
   await check("accepted POST with failed refresh never repeats movement", async () => {
     const h = harness(); await h.activate();
     h.respond(200, {}); h.replies.push(new Error("offline")); await h.movement("entries");

@@ -11,8 +11,13 @@ public interface AdventurerRepository {
     void register(Adventurer adventurer);
 
     /** Returns a detached copy; changes are persisted only through update. */
-    Optional<Adventurer> findById(UUID id);
+    default Optional<Adventurer> findById(UUID id) {
+        return findVersionedById(id).map(VersionedAdventurer::adventurer);
+    }
 
-    /** Replaces an existing adventurer; rejects unknown ids without creating data. */
-    void update(Adventurer adventurer);
+    /** Returns identity, materials and version from the same snapshot, detached from storage. */
+    Optional<VersionedAdventurer> findVersionedById(UUID id);
+
+    /** Atomically replaces only the expected version and increments it; rejects missing or stale data without changes. */
+    void update(Adventurer adventurer, long expectedVersion);
 }

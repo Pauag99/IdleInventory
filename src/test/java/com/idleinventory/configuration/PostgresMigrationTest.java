@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -27,6 +28,50 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("postgres")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class PostgresMigrationTest {
+
+    @Test
+    void versionMigrationPreservesExistingAdventurerAndMaterials() throws SQLException {
+        String schema = "issue26_" + UUID.randomUUID().toString().replace("-", "");
+        try (var isolated = dataSource.getConnection()) {
+            var originalSchema = isolated.getSchema();
+            var migrationDataSource = new SingleConnectionDataSource(isolated, true);
+            try {
+                Flyway.configure().dataSource(migrationDataSource).schemas(schema).defaultSchema(schema)
+                        .target("2").load().migrate();
+                try (var old = migrationDataSource.getConnection()) {
+                    old.setSchema(schema);
+                    try (var insert = old.prepareStatement("INSERT INTO adventurers(id, name) VALUES (?, ?)")) {
+                        insert.setObject(1, id); insert.setString(2, "Existing adventurer"); insert.executeUpdate();
+                    }
+                    try (var insert = old.prepareStatement("INSERT INTO material_stocks VALUES (?, ?, ?)")) {
+                        insert.setObject(1, id); insert.setString(2, "ORE"); insert.setInt(3, 5); insert.executeUpdate();
+                    }
+                }
+                Flyway.configure().dataSource(migrationDataSource).schemas(schema).defaultSchema(schema).load().migrate();
+                try (var upgraded = migrationDataSource.getConnection()) {
+                    upgraded.setSchema(schema);
+                    try (var statement = upgraded.prepareStatement("""
+                            SELECT a.name, a.version, m.quantity FROM adventurers a
+                            JOIN material_stocks m ON m.adventurer_id = a.id WHERE a.id = ?
+                            """)) {
+                        statement.setObject(1, id);
+                        try (var rows = statement.executeQuery()) {
+                            assertThat(rows.next()).isTrue();
+                            assertThat(rows.getString(1)).isEqualTo("Existing adventurer");
+                            assertThat(rows.getLong(2)).isZero();
+                            assertThat(rows.getInt(3)).isEqualTo(5);
+                        }
+                    }
+                }
+            } finally {
+                isolated.setSchema(originalSchema);
+                try (var statement = isolated.createStatement()) {
+                    // Identifier is generated above, contains only a fixed prefix and hexadecimal digits.
+                    statement.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+                }
+            }
+        }
+    }
 
     @Autowired private DataSource dataSource;
     @Autowired private Flyway flyway;
@@ -51,8 +96,8 @@ class PostgresMigrationTest {
     @Test
     void migrationsAreRecordedAndNotRepeated() throws SQLException {
         assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(flyway.info().applied()).hasSize(2);
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
+        assertThat(flyway.info().applied()).hasSize(3);
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
         assertThat(repository).isInstanceOf(JdbcAdventurerRepository.class);
     }
 

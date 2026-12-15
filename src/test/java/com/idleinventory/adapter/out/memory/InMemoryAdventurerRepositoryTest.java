@@ -15,6 +15,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class InMemoryAdventurerRepositoryTest {
 
     @Test
+    void coordinatedConcurrentUpdatesPreserveTheWinner() throws Exception {
+        com.idleinventory.support.OptimisticLockingChecks.coordinatedUpdates(
+                new InMemoryAdventurerRepository(), UUID.randomUUID());
+    }
+
+    @Test
     void registersAndFindsAdventurersIndependently() {
         var repository = new InMemoryAdventurerRepository();
         var first = new Adventurer(UUID.randomUUID(), "Ada");
@@ -63,7 +69,7 @@ class InMemoryAdventurerRepositoryTest {
 
         assertThatThrownBy(() -> repository.register(null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> repository.findById(null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> repository.update(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> repository.update(null, 0)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -78,7 +84,7 @@ class InMemoryAdventurerRepositoryTest {
         var loaded = repository.findById(original.id()).orElseThrow();
         loaded.consumeMaterial("ORE", 3);
         assertThat(repository.findById(original.id()).orElseThrow().materialQuantity("ORE")).isEqualTo(5);
-        repository.update(loaded);
+        repository.update(loaded, 0);
         loaded.addMaterial("ORE", 10);
         assertThat(repository.findById(original.id()).orElseThrow().materialQuantity("ORE")).isEqualTo(2);
     }
@@ -88,7 +94,7 @@ class InMemoryAdventurerRepositoryTest {
         var repository = new InMemoryAdventurerRepository();
         var adventurer = new Adventurer(UUID.randomUUID(), "Ada");
 
-        assertThatThrownBy(() -> repository.update(adventurer)).isInstanceOf(AdventurerNotFoundException.class);
+        assertThatThrownBy(() -> repository.update(adventurer, 0)).isInstanceOf(AdventurerNotFoundException.class);
         assertThat(repository.findById(adventurer.id())).isEmpty();
     }
 

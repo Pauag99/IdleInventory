@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import com.idleinventory.application.AdventurerAlreadyExistsException;
 import com.idleinventory.application.AdventurerNotFoundException;
+import com.idleinventory.application.AdventurerVersionConflictException;
 import com.idleinventory.domain.InsufficientMaterialStockException;
 import com.idleinventory.domain.MaterialStockOverflowException;
 import org.springframework.http.*;
@@ -15,6 +16,13 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(AdventurerVersionConflictException.class)
+    public ResponseEntity<Object> versionConflict(AdventurerVersionConflictException exception) {
+        var body = details(HttpStatus.CONFLICT, "The adventurer was modified by another operation. Refresh before trying again.");
+        body.setType(URI.create("urn:idleinventory:problem:concurrent-modification"));
+        return ResponseEntity.status(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body);
+    }
 
     @ExceptionHandler(AdventurerNotFoundException.class)
     public ResponseEntity<Object> notFound(AdventurerNotFoundException exception) {
