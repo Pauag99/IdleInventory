@@ -6,7 +6,7 @@ import java.util.UUID;
 
 import javax.sql.DataSource;
 
-import com.idleinventory.adapter.out.memory.InMemoryAdventurerRepository;
+import com.idleinventory.adapter.out.postgres.JdbcAdventurerRepository;
 import com.idleinventory.application.port.out.AdventurerRepository;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
@@ -53,7 +53,7 @@ class PostgresMigrationTest {
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(flyway.info().applied()).hasSize(2);
         assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
-        assertThat(repository).isInstanceOf(InMemoryAdventurerRepository.class);
+        assertThat(repository).isInstanceOf(JdbcAdventurerRepository.class);
     }
 
     @ParameterizedTest

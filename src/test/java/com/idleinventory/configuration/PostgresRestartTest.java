@@ -1,0 +1,44 @@
+package com.idleinventory.configuration;
+
+import java.util.UUID;
+
+import com.idleinventory.IdleInventoryApplication;
+import com.idleinventory.application.port.in.AddMaterialUseCase;
+import com.idleinventory.application.port.in.ConsumeMaterialUseCase;
+import com.idleinventory.application.port.in.CreateAdventurerUseCase;
+import com.idleinventory.application.port.in.GetAdventurerUseCase;
+import com.idleinventory.application.port.in.GetMaterialUseCase;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@EnabledIfEnvironmentVariable(named = "POSTGRES_TESTS", matches = "true")
+class PostgresRestartTest {
+
+    @Test
+    void dataSurvivesClosingAndRecreatingApplicationContext() {
+        var id = UUID.randomUUID();
+        try (var first = new SpringApplicationBuilder(IdleInventoryApplication.class)
+                .profiles("postgres").web(WebApplicationType.NONE).run()) {
+            first.getBean(CreateAdventurerUseCase.class).create(id, "Restart test");
+            first.getBean(AddMaterialUseCase.class).addMaterial(id, "ORE", 5);
+            first.getBean(ConsumeMaterialUseCase.class).consumeMaterial(id, "ORE", 3);
+        }
+
+        try (var second = new SpringApplicationBuilder(IdleInventoryApplication.class)
+                .profiles("postgres").web(WebApplicationType.NONE).run()) {
+            try {
+                assertThat(second.getBean(GetAdventurerUseCase.class).get(id).name()).isEqualTo("Restart test");
+                assertThat(second.getBean(GetMaterialUseCase.class).getMaterial(id, "ORE").quantity()).isEqualTo(2);
+            } finally {
+                var jdbc = second.getBean(JdbcTemplate.class);
+                jdbc.update("DELETE FROM material_stocks WHERE adventurer_id = ?", id);
+                jdbc.update("DELETE FROM adventurers WHERE id = ?", id);
+            }
+        }
+    }
+}
