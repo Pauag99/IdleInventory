@@ -22,7 +22,7 @@ public interface AdventurerRepository {
         return findVersionedById(id).map(VersionedAdventurer::adventurer);
     }
 
-    /** Returns identity, materials and version from the same snapshot, detached from storage. */
+    /** Returns identity, materials, equipment and version from the same snapshot, detached from storage. */
     Optional<VersionedAdventurer> findVersionedById(UUID id);
 
     /** Atomically replaces only the expected version and increments it; rejects missing or stale data without changes. */

@@ -11,6 +11,12 @@ public final class EquipmentInventory {
 
     private final Map<UUID, EquipmentItem> items = new HashMap<>();
 
+    public EquipmentInventory copy() {
+        var copy = new EquipmentInventory();
+        items.values().forEach(copy::add);
+        return copy;
+    }
+
     public void add(EquipmentItem item) {
         if (item == null) {
             throw new IllegalArgumentException("Equipment item must not be null");
