@@ -4,6 +4,7 @@ import com.idleinventory.adapter.out.memory.InMemoryAdventurerRepository;
 import com.idleinventory.adapter.out.postgres.JdbcAdventurerRepository;
 import com.idleinventory.application.AdventurerService;
 import com.idleinventory.application.MaterialService;
+import com.idleinventory.application.EquipmentService;
 import com.idleinventory.application.port.out.AdventurerRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -34,5 +35,10 @@ public class AdventurerConfiguration {
     @Bean
     MaterialService materialService(AdventurerRepository repository) {
         return new MaterialService(repository);
+    }
+
+    @Bean
+    EquipmentService equipmentService(AdventurerRepository repository) {
+        return new EquipmentService(repository);
     }
 }

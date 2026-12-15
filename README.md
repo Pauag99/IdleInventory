@@ -12,7 +12,7 @@ El proyecto se desarrolla por fases y cada incremento se integra mediante issues
 
 Base ejecutable con Java 21 y Spring Boot 4.2.0, dominio de materiales, casos de uso, API REST e interfaz web. El perfil por defecto guarda datos en memoria; el perfil `postgres` conserva aventureros y materiales en PostgreSQL entre reinicios.
 
-El dominio también incorpora piezas de equipo individuales, con bloqueo frente al borrado, dentro del inventario de cada aventurero. Ambos repositorios conservan ese equipo junto con los materiales. Su gestión todavía no se expone mediante casos de uso, API ni interfaz web.
+El dominio también incorpora piezas de equipo individuales, con bloqueo frente al borrado, dentro del inventario de cada aventurero. Ambos repositorios conservan ese equipo junto con los materiales. La aplicación dispone de casos de uso para añadir, consultar, listar, bloquear, desbloquear y retirar piezas; todavía no se exponen mediante API ni interfaz web.
 
 ## Stack previsto
 
@@ -188,6 +188,14 @@ java -jar target/idleinventory-0.0.1-SNAPSHOT.jar
 ```
 
 En Linux / macOS, usa `./mvnw verify`. La prueba de integración arranca el servidor en un puerto aleatorio y comprueba la respuesta HTTP del endpoint de salud. Esta fase no requiere PostgreSQL.
+
+## Casos de uso de equipo
+
+`EquipmentService` implementa seis puertos de entrada y utiliza el repositorio seleccionado por el perfil. El alta recibe UUID del aventurero, UUID de pieza y código exacto; crea una pieza desbloqueada. Las consultas, altas y cambios de bloqueo devuelven vistas inmutables con aventurero, pieza, código y bloqueo; el listado devuelve una colección inmutable ordenada por el orden natural del UUID. Retirar una pieza finaliza sin devolver una entidad de dominio.
+
+Las consultas y las solicitudes del estado de bloqueo ya existente no guardan ni incrementan la versión. Una modificación efectiva guarda el estado completo con la versión leída. Los errores de validación, aventurero inexistente, duplicados, piezas inexistentes o bloqueadas se propagan sin guardar. Los conflictos de versión se propagan sin reintentos automáticos. Se conservan los materiales y resultados de idempotencia anteriores; las operaciones de equipo no incorporan claves de idempotencia propias.
+
+Los puertos y el servicio son Java puro, independientes de Spring y JDBC. La configuración de Spring conecta el mismo servicio con memoria o PostgreSQL. Este alcance no incorpora rutas REST, equipar o desequipar, ranuras ni estadísticas.
 
 ## API de aventureros
 
