@@ -12,7 +12,7 @@ El proyecto se desarrolla por fases y cada incremento se integra mediante issues
 
 Base ejecutable con Java 21 y Spring Boot 4.2.0, dominio de materiales, casos de uso, API REST e interfaz web. El perfil por defecto guarda datos en memoria; el perfil `postgres` conserva aventureros y materiales en PostgreSQL entre reinicios.
 
-El dominio también incorpora piezas de equipo individuales, con bloqueo frente al borrado, dentro del inventario de cada aventurero. Ambos repositorios conservan ese equipo junto con los materiales. La aplicación dispone de casos de uso para añadir, consultar, listar, bloquear, desbloquear y retirar piezas; todavía no se exponen mediante API ni interfaz web.
+El dominio también incorpora piezas de equipo individuales, con bloqueo frente al borrado, dentro del inventario de cada aventurero. Ambos repositorios conservan ese equipo junto con los materiales. La aplicación dispone de casos de uso y API REST para añadir, consultar, listar, bloquear, desbloquear y retirar piezas; todavía no se gestionan desde la interfaz web.
 
 ## Stack previsto
 
@@ -195,7 +195,7 @@ En Linux / macOS, usa `./mvnw verify`. La prueba de integración arranca el serv
 
 Las consultas y las solicitudes del estado de bloqueo ya existente no guardan ni incrementan la versión. Una modificación efectiva guarda el estado completo con la versión leída. Los errores de validación, aventurero inexistente, duplicados, piezas inexistentes o bloqueadas se propagan sin guardar. Los conflictos de versión se propagan sin reintentos automáticos. Se conservan los materiales y resultados de idempotencia anteriores; las operaciones de equipo no incorporan claves de idempotencia propias.
 
-Los puertos y el servicio son Java puro, independientes de Spring y JDBC. La configuración de Spring conecta el mismo servicio con memoria o PostgreSQL. Este alcance no incorpora rutas REST, equipar o desequipar, ranuras ni estadísticas.
+Los puertos y el servicio son Java puro, independientes de Spring y JDBC. La configuración de Spring conecta el mismo servicio con memoria o PostgreSQL. El adaptador REST descrito más abajo delega en estos puertos. No se incorpora equipar o desequipar, ranuras ni estadísticas.
 
 ## API de aventureros
 
@@ -352,3 +352,78 @@ Para reenviar explícitamente la entrada del ejemplo, utiliza de nuevo `$entryKe
 La concurrencia evita que movimientos distintos sobrescriban cambios ajenos; la idempotencia evita aplicar dos veces el mismo movimiento identificado por su clave. Una clave nueva no se considera un duplicado aunque el contenido sea igual.
 
 Con PostgreSQL se conservan las claves y los resultados entre reinicios; en memoria se pierden junto con los aventureros. No hay caducidad ni limpieza automática de claves, por lo que su almacenamiento crece con los movimientos aceptados. No se incorporan reintentos automáticos ni historial consultable.
+
+## API de equipo
+
+Ruta base: `/api/adventurers/{adventurerId}/equipment`.
+
+El UUID de la pieza lo proporciona el cliente. Se identifica dentro del inventario del aventurero; el mismo código puede aparecer en varias piezas. Los códigos conservan sus mayúsculas y espacios.
+
+| Operación | Método y ruta relativa a la base | Respuesta correcta |
+| --- | --- | --- |
+| Añadir | `POST /` | 201, pieza creada y cabecera Location. |
+| Listar | `GET /` | 200, inventario ordenado por UUID. |
+| Consultar | `GET /{equipmentId}` | 200, pieza. |
+| Bloquear | `PUT /{equipmentId}/lock` | 200, pieza bloqueada. Sin cuerpo de petición. |
+| Desbloquear | `DELETE /{equipmentId}/lock` | 200, pieza desbloqueada. Sin cuerpo de petición. |
+| Retirar | `DELETE /{equipmentId}` | 204, sin cuerpo de respuesta. |
+
+Las rutas de colección se utilizan sin barra final. El alta requiere `Content-Type: application/json`:
+
+```json
+{
+  "equipmentId": "550e8400-e29b-41d4-a716-446655440000",
+  "equipmentCode": "SWORD"
+}
+```
+
+La respuesta del alta, consulta, bloqueo y desbloqueo tiene únicamente estos campos:
+
+```json
+{
+  "adventurerId": "123e4567-e89b-42d3-a456-426614174000",
+  "equipmentId": "550e8400-e29b-41d4-a716-446655440000",
+  "equipmentCode": "SWORD",
+  "locked": false
+}
+```
+
+El alta siempre crea una pieza desbloqueada y devuelve `Location: /api/adventurers/{adventurerId}/equipment/{equipmentId}`. El listado devuelve `{"adventurerId":"...","equipment":[]}` o una colección de piezas con el mismo formato. No se exponen entidades internas ni versiones de almacenamiento.
+
+### Errores de equipo
+
+Todos los errores utilizan `application/problem+json`, con `type`, `title`, `status`, `detail` e `instance`, igual que el resto de la API.
+
+| Estado | Motivo | Tipo de problema, tras `urn:idleinventory:problem:` |
+| --- | --- | --- |
+| 400 | Identificadores que no sean UUID completos, campos obligatorios ausentes o nulos, código vacío o en blanco, tipos incorrectos o JSON mal formado. | `http-400` |
+| 404 | Aventurero inexistente. | `http-404` |
+| 404 | Pieza inexistente dentro del aventurero indicado. | `equipment-not-found` |
+| 409 | UUID de pieza ya presente; no reemplaza la original. | `equipment-duplicate` |
+| 409 | Intento de retirar una pieza bloqueada. | `equipment-locked` |
+| 409 | Otra operación modificó el aventurero desde la lectura. | `concurrent-modification` |
+| 415 | Content-Type no admitido en el alta. | `http-415` |
+
+Los identificadores y códigos del alta deben ser cadenas JSON: no se convierten números o booleanos. Una operación rechazada mantiene equipo y materiales. Consultar y solicitar un estado de bloqueo ya existente no guarda ni incrementa la versión. Una modificación efectiva utiliza la versión leída; los conflictos no se reintentan automáticamente.
+
+Retirar una pieza desbloqueada devuelve 204; repetir el borrado devuelve 404. Las operaciones de equipo no requieren `Idempotency-Key` ni incorporan deduplicación de peticiones. Los bloqueos sin cambios son operaciones sin escritura, pero no representan una garantía de deduplicación histórica. Los movimientos idempotentes de materiales mantienen su contrato y resultados originales.
+
+### Ejemplo PowerShell
+
+Después de crear un aventurero, sustituye su UUID en este ejemplo:
+
+```powershell
+$adventurerId = '123e4567-e89b-42d3-a456-426614174000'
+$equipmentId = [guid]::NewGuid().ToString()
+$equipmentBase = "http://localhost:8080/api/adventurers/$adventurerId/equipment"
+$equipmentBody = @{ equipmentId = $equipmentId; equipmentCode = 'SWORD' } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri $equipmentBase -ContentType 'application/json' -Body $equipmentBody
+Invoke-RestMethod -Uri $equipmentBase
+Invoke-RestMethod -Uri "$equipmentBase/$equipmentId"
+Invoke-RestMethod -Method Put -Uri "$equipmentBase/$equipmentId/lock"
+# Un borrado en este punto devuelve 409: la pieza está bloqueada.
+Invoke-RestMethod -Method Delete -Uri "$equipmentBase/$equipmentId/lock"
+Invoke-WebRequest -Method Delete -Uri "$equipmentBase/$equipmentId"
+```
+
+Estas operaciones funcionan con el perfil temporal en memoria y con PostgreSQL. No incorporan interfaz web, equipar, desequipar, ranuras ni estadísticas.
