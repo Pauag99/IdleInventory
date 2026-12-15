@@ -27,7 +27,7 @@ class MaterialInventoryTest {
         when(repository.findById(id)).thenReturn(Optional.of(new Adventurer(id, "Ada")));
 
         assertThat(useCase.getInventory(id)).isEqualTo(new MaterialInventoryView(id, List.of()));
-        verify(repository, never()).update(any());
+        verify(repository, never()).update(any(), anyLong());
     }
 
     @Test
@@ -48,7 +48,7 @@ class MaterialInventoryTest {
         assertThat(adventurer.materialQuantity("ORE")).isEqualTo(5);
         adventurer.consumeMaterial("ORE", 5);
         assertThat(result.materials().getFirst().quantity()).isEqualTo(5);
-        verify(repository, never()).update(any());
+        verify(repository, never()).update(any(), anyLong());
     }
 
     @Test
@@ -73,6 +73,6 @@ class MaterialInventoryTest {
         when(repository.findById(id)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> useCase.getInventory(id)).isInstanceOf(AdventurerNotFoundException.class);
-        verify(repository, never()).update(any());
+        verify(repository, never()).update(any(), anyLong());
     }
 }

@@ -64,6 +64,7 @@ Flyway aplica las migraciones SQL de `src/main/resources/db/migration` al arranc
 
 - `V1`: tablas `adventurers` y `material_stocks`, claves primarias, clave foránea y restricciones iniciales.
 - `V2`: validación de nombres y códigos en blanco alineada con `String.isBlank()` de Java, incluidos espacios Unicode e independientemente de la colación.
+- `V3`: versión no negativa del aventurero para controlar actualizaciones concurrentes; los aventureros existentes empiezan en cero y conservan sus materiales.
 
 `material_stocks` utiliza una clave por aventurero y código exacto. Los códigos distinguen mayúsculas y conservan sus espacios. La cantidad es un entero no nulo y no negativo.
 
@@ -106,7 +107,9 @@ El registro y la actualización guardan la identidad y el inventario dentro de u
 
 La consulta recupera identidad y materiales mediante una única sentencia parametrizada y reconstruye un objeto de dominio independiente. Las modificaciones solo se guardan mediante `update`. Las existencias cero no se guardan como materiales disponibles.
 
-Las transacciones protegen cada guardado, pero todavía no protegen el ciclo completo de lectura y modificación frente a actualizaciones concurrentes: dos operaciones sobre el mismo aventurero pueden sobrescribirse. No se incorpora idempotencia ni historial en este incremento.
+El puerto devuelve una instantánea del aventurero junto con su versión. Esta información de almacenamiento queda fuera del dominio. Cada actualización exige la versión leída y la incrementa solo si coincide con la almacenada. En memoria, la comparación y el guardado son atómicos; en PostgreSQL, la comprobación y el incremento forman parte de la misma transacción que guarda los materiales. Si el guardado falla, también se revierte la versión.
+
+Dos movimientos que leen la misma versión no pueden sobrescribirse: solo se acepta uno; el otro se rechaza completo. El control es por aventurero, incluso si los movimientos afectan a materiales diferentes. Una lectura nueva permite realizar el siguiente movimiento. No se incorporan reintentos automáticos, idempotencia ni historial.
 
 Para comprobar la persistencia manualmente: arranca con `postgres`, crea un aventurero y añade materiales, guarda su UUID, detén Java y vuelve a arrancar con el mismo perfil y base de datos. Utiliza **Cargar existente** para recuperar el mismo aventurero e inventario.
 
@@ -152,6 +155,8 @@ La cabecera y el aviso inferior muestran el modo de almacenamiento confirmado po
 Si se acepta un movimiento pero falla la actualización del inventario, la página lo indica: utiliza **Actualizar** sin repetir el movimiento. Si no se puede confirmar la respuesta de un POST, su resultado es desconocido; consulta las existencias antes de repetirlo. La interfaz nunca reintenta movimientos automáticamente.
 
 Durante las peticiones se bloquean los formularios para evitar envíos simultáneos desde esta página. Esto no sustituye la idempotencia ni el control de concurrencia del servidor.
+
+Si otro movimiento modifica el aventurero durante la operación, la interfaz pide pulsar **Actualizar**. No repite el POST: consulta el estado y decide después si quieres registrar un nuevo movimiento.
 
 ### Comprobaciones de la interfaz
 
@@ -301,9 +306,11 @@ Se utiliza el mismo formato `application/problem+json` de la API de aventureros.
 | --- | --- |
 | 400 | UUID o código inválido; cantidad ausente, nula, cero, negativa, decimal o fuera de int; JSON mal formado. Las cantidades deben ser números JSON enteros, no cadenas ni booleanos. |
 | 404 | Aventurero inexistente. |
-| 409 | Stock insuficiente o desbordamiento al acumular cantidades. |
+| 409 | Stock insuficiente, desbordamiento al acumular cantidades o modificación concurrente. |
 | 415 | Content-Type no admitido; debe utilizarse application/json. |
 
 Una operación rechazada conserva las existencias. La cantidad máxima acumulada es `2147483647`.
 
-Los POST no son idempotentes: repetir una petición válida vuelve a añadir o consumir materiales. El perfil PostgreSQL conserva los datos y hace cada guardado transaccional. Esta versión no incorpora historial ni protección contra actualizaciones concurrentes perdidas; el perfil por defecto continúa siendo temporal.
+Los conflictos de versión utilizan el tipo `urn:idleinventory:problem:concurrent-modification`, distinto de `urn:idleinventory:problem:http-409` utilizado para stock insuficiente y desbordamiento. Se devuelve HTTP 409 con `application/problem+json`; el movimiento rechazado no cambia datos ni versión. Los formatos de las respuestas correctas no cambian ni exponen la versión interna.
+
+El control de concurrencia evita actualizaciones perdidas, pero no es idempotencia: repetir un POST válido que lee una versión nueva vuelve a añadir o consumir materiales. No se debe repetir automáticamente una petición cuyo resultado sea desconocido. El perfil PostgreSQL conserva los datos y hace cada guardado transaccional; el perfil por defecto continúa siendo temporal. No se incorpora historial.

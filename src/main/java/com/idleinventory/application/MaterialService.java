@@ -11,6 +11,7 @@ import com.idleinventory.application.port.in.GetMaterialInventoryUseCase;
 import com.idleinventory.application.port.in.MaterialInventoryView;
 import com.idleinventory.application.port.in.MaterialInventoryItem;
 import com.idleinventory.application.port.out.AdventurerRepository;
+import com.idleinventory.application.port.out.VersionedAdventurer;
 import com.idleinventory.domain.Adventurer;
 
 public final class MaterialService implements GetMaterialUseCase, AddMaterialUseCase, ConsumeMaterialUseCase,
@@ -38,18 +39,23 @@ public final class MaterialService implements GetMaterialUseCase, AddMaterialUse
 
     @Override
     public MaterialView addMaterial(UUID adventurerId, String materialCode, int amount) {
-        var adventurer = find(adventurerId);
-        adventurer.addMaterial(materialCode, amount);
-        repository.update(adventurer);
-        return viewOf(adventurer, materialCode);
+        var stored = findForUpdate(adventurerId);
+        stored.adventurer().addMaterial(materialCode, amount);
+        repository.update(stored.adventurer(), stored.version());
+        return viewOf(stored.adventurer(), materialCode);
     }
 
     @Override
     public MaterialView consumeMaterial(UUID adventurerId, String materialCode, int amount) {
-        var adventurer = find(adventurerId);
-        adventurer.consumeMaterial(materialCode, amount);
-        repository.update(adventurer);
-        return viewOf(adventurer, materialCode);
+        var stored = findForUpdate(adventurerId);
+        stored.adventurer().consumeMaterial(materialCode, amount);
+        repository.update(stored.adventurer(), stored.version());
+        return viewOf(stored.adventurer(), materialCode);
+    }
+
+    private VersionedAdventurer findForUpdate(UUID id) {
+        if (id == null) throw new IllegalArgumentException("Adventurer id must not be null");
+        return repository.findVersionedById(id).orElseThrow(() -> new AdventurerNotFoundException(id));
     }
 
     private Adventurer find(UUID id) {

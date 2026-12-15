@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import com.idleinventory.application.AdventurerAlreadyExistsException;
 import com.idleinventory.application.AdventurerNotFoundException;
+import com.idleinventory.application.AdventurerVersionConflictException;
+import com.idleinventory.application.port.out.VersionedAdventurer;
 import com.idleinventory.application.port.out.AdventurerRepository;
 import com.idleinventory.domain.Adventurer;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,37 +40,42 @@ public final class JdbcAdventurerRepository implements AdventurerRepository {
     }
 
     @Override
-    public Optional<Adventurer> findById(UUID id) {
+    public Optional<VersionedAdventurer> findVersionedById(UUID id) {
         if (id == null) {
             throw new IllegalArgumentException("Adventurer id must not be null");
         }
         // A single statement reads the identity and all materials from one database snapshot.
-        ResultSetExtractor<Optional<Adventurer>> extractor = rows -> {
+        ResultSetExtractor<Optional<VersionedAdventurer>> extractor = rows -> {
             if (!rows.next()) return Optional.empty();
             var adventurer = new Adventurer(rows.getObject("id", UUID.class), rows.getString("name"));
+            long version = rows.getLong("version");
             do {
                 var code = rows.getString("material_code");
                 if (code != null && rows.getInt("quantity") > 0) {
                     adventurer.addMaterial(code, rows.getInt("quantity"));
                 }
             } while (rows.next());
-            return Optional.of(adventurer);
+            return Optional.of(new VersionedAdventurer(adventurer, version));
         };
         return jdbc.query("""
-                SELECT a.id, a.name, m.material_code, m.quantity
+                SELECT a.id, a.name, a.version, m.material_code, m.quantity
                 FROM adventurers a LEFT JOIN material_stocks m ON m.adventurer_id = a.id
                 WHERE a.id = ?
                 """, extractor, id);
     }
 
     @Override
-    public void update(Adventurer adventurer) {
+    public void update(Adventurer adventurer, long expectedVersion) {
         requireAdventurer(adventurer);
+        if (expectedVersion < 0) throw new IllegalArgumentException("Version must not be negative");
         transactions.executeWithoutResult(status -> {
-            int updated = jdbc.update("UPDATE adventurers SET name = ? WHERE id = ?",
-                    adventurer.name(), adventurer.id());
+            int updated = jdbc.update("UPDATE adventurers SET name = ?, version = version + 1 WHERE id = ? AND version = ?",
+                    adventurer.name(), adventurer.id(), expectedVersion);
             if (updated == 0) {
-                throw new AdventurerNotFoundException(adventurer.id());
+                if (jdbc.queryForObject("SELECT count(*) FROM adventurers WHERE id = ?", Long.class, adventurer.id()) == 0) {
+                    throw new AdventurerNotFoundException(adventurer.id());
+                }
+                throw new AdventurerVersionConflictException(adventurer.id());
             }
             jdbc.update("DELETE FROM material_stocks WHERE adventurer_id = ?", adventurer.id());
             insertMaterials(adventurer);
