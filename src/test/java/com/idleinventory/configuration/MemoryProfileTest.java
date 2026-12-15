@@ -22,5 +22,14 @@ class MemoryProfileTest {
         assertThat(context.getBeansOfType(DataSource.class)).isEmpty();
         assertThat(context.getBeansOfType(org.flywaydb.core.Flyway.class)).isEmpty();
         assertThat(context.getBean(AdventurerRepository.class)).isInstanceOf(InMemoryAdventurerRepository.class);
+        var service = context.getBean(com.idleinventory.application.EquipmentService.class);
+        for (var port : new Class<?>[]{com.idleinventory.application.port.in.AddEquipmentUseCase.class,
+                com.idleinventory.application.port.in.GetEquipmentUseCase.class,
+                com.idleinventory.application.port.in.GetEquipmentInventoryUseCase.class,
+                com.idleinventory.application.port.in.LockEquipmentUseCase.class,
+                com.idleinventory.application.port.in.UnlockEquipmentUseCase.class,
+                com.idleinventory.application.port.in.RemoveEquipmentUseCase.class}) {
+            assertThat(context.getBean(port)).isSameAs(service);
+        }
     }
 }
