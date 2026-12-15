@@ -26,6 +26,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("postgres")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class JdbcAdventurerRepositoryTest {
+    @Test void idempotencyReplaysOriginalResultAndRejectsConflictingData() {
+        com.idleinventory.support.IdempotencyChecks.replayAndConflicts(repository, id, otherId);
+    }
+    @Test void rejectedMovementsDoNotReserveIdempotencyKey() {
+        com.idleinventory.support.IdempotencyChecks.rejectionsDoNotReserveKey(repository, id);
+    }
+    @Test void simultaneousIdenticalKeysApplyOnce() throws Exception {
+        com.idleinventory.support.IdempotencyChecks.simultaneousIdenticalKey(repository, id);
+    }
+    @Test void simultaneousIncompatibleKeysRejectOneRequest() throws Exception {
+        com.idleinventory.support.IdempotencyChecks.simultaneousIncompatibleKey(repository, id);
+    }
+    @Test void differentKeysStillRejectStaleSnapshots() throws Exception {
+        com.idleinventory.support.IdempotencyChecks.differentKeysKeepOptimisticLocking(repository, id);
+    }
 
     @Test
     void coordinatedConcurrentUpdatesPreserveTheWinner() throws Exception {
@@ -175,5 +190,37 @@ class JdbcAdventurerRepositoryTest {
             }
         };
         return new JdbcAdventurerRepository(failingJdbc, transactionManager);
+    }
+
+    @Test
+    void failureSavingReceiptRollsBackStockVersionAndClaim() {
+        repository.register(stocked());
+        var key = UUID.randomUUID();
+        var failingJdbc = new JdbcTemplate(dataSource) {
+            @Override public int update(String sql, Object... args) {
+                if (sql.startsWith("UPDATE movement_receipts SET result_quantity")) {
+                    throw new DataIntegrityViolationException("Injected receipt failure after inventory writes");
+                }
+                return super.update(sql, args);
+            }
+        };
+        var failing = new com.idleinventory.application.MaterialService(new JdbcAdventurerRepository(failingJdbc, transactionManager));
+        assertThatThrownBy(() -> failing.addMaterial(id, "ORE", 3, key)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(repository.findById(id).orElseThrow().materialInventory()).isEqualTo(stocked().materialInventory());
+        assertThat(repository.findVersionedById(id).orElseThrow().version()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM movement_receipts WHERE adventurer_id = ?", Long.class, id)).isZero();
+        assertThat(new com.idleinventory.application.MaterialService(repository).addMaterial(id, "ORE", 3, key).quantity()).isEqualTo(8);
+    }
+
+    @Test
+    void materialWriteFailureAlsoRollsBackReceiptAndVersion() {
+        repository.register(stocked());
+        var key = UUID.randomUUID();
+        var failing = new com.idleinventory.application.MaterialService(failingRepository());
+        assertThatThrownBy(() -> failing.addMaterial(id, "ZZFAIL", 1, key)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(repository.findById(id).orElseThrow().materialInventory()).isEqualTo(stocked().materialInventory());
+        assertThat(repository.findVersionedById(id).orElseThrow().version()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM movement_receipts WHERE adventurer_id = ?", Long.class, id)).isZero();
+        assertThat(new com.idleinventory.application.MaterialService(repository).addMaterial(id, "ZZFAIL", 1, key).quantity()).isEqualTo(1);
     }
 }

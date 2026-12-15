@@ -23,10 +23,11 @@ class MaterialServiceTest {
         when(repository.findVersionedById(id)).thenReturn(Optional.of(new VersionedAdventurer(adventurer, 7)));
         doThrow(new AdventurerVersionConflictException(id)).when(repository).update(adventurer, 7);
 
-        assertThatThrownBy(() -> service.addMaterial(id, "ORE", 5)).isInstanceOf(AdventurerVersionConflictException.class);
+        assertThatThrownBy(() -> service.addMaterial(id, "ORE", 5, UUID.randomUUID())).isInstanceOf(AdventurerVersionConflictException.class);
 
         verify(repository).findVersionedById(id);
         verify(repository).update(adventurer, 7);
+        verify(repository).executeMovement(any(), any());
         verifyNoMoreInteractions(repository);
     }
 
@@ -34,6 +35,19 @@ class MaterialServiceTest {
     private final MaterialService service = new MaterialService(repository);
     private final UUID id = UUID.randomUUID();
     private final Adventurer adventurer = new Adventurer(id, "Ada");
+    @org.junit.jupiter.api.BeforeEach
+    @SuppressWarnings("unchecked")
+    void emulateAtomicStorageBoundary() {
+        when(repository.executeMovement(any(), any())).thenAnswer(invocation -> {
+            var movement = (com.idleinventory.application.port.out.MaterialMovement) invocation.getArgument(0);
+            var change = (java.util.function.Function<VersionedAdventurer, MaterialView>) invocation.getArgument(1);
+            var snapshot = repository.findVersionedById(movement.adventurerId())
+                    .orElseThrow(() -> new AdventurerNotFoundException(movement.adventurerId()));
+            var result = change.apply(snapshot);
+            repository.update(snapshot.adventurer(), snapshot.version());
+            return result;
+        });
+    }
 
     @Test
     void queryReturnsViewWithoutUpdating() {
@@ -49,8 +63,8 @@ class MaterialServiceTest {
         when(repository.findVersionedById(id)).thenReturn(Optional.of(new VersionedAdventurer(adventurer, 0)),
                 Optional.of(new VersionedAdventurer(adventurer, 1)));
 
-        assertThat(service.addMaterial(id, "ORE", 5)).isEqualTo(new MaterialView(id, "ORE", 5));
-        assertThat(service.consumeMaterial(id, "ORE", 3)).isEqualTo(new MaterialView(id, "ORE", 2));
+        assertThat(service.addMaterial(id, "ORE", 5, UUID.randomUUID())).isEqualTo(new MaterialView(id, "ORE", 5));
+        assertThat(service.consumeMaterial(id, "ORE", 3, UUID.randomUUID())).isEqualTo(new MaterialView(id, "ORE", 2));
 
         verify(repository).update(adventurer, 0);
         verify(repository).update(adventurer, 1);
@@ -59,8 +73,8 @@ class MaterialServiceTest {
     @Test
     void rejectsNullIdForEveryOperationBeforeAccessingRepository() {
         assertThatThrownBy(() -> service.getMaterial(null, "ORE")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.addMaterial(null, "ORE", 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.consumeMaterial(null, "ORE", 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.addMaterial(null, "ORE", 1, UUID.randomUUID())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.consumeMaterial(null, "ORE", 1, UUID.randomUUID())).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(repository);
     }
 
@@ -69,8 +83,8 @@ class MaterialServiceTest {
         when(repository.findById(id)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getMaterial(id, "ORE")).isInstanceOf(AdventurerNotFoundException.class);
-        assertThatThrownBy(() -> service.addMaterial(id, "ORE", 1)).isInstanceOf(AdventurerNotFoundException.class);
-        assertThatThrownBy(() -> service.consumeMaterial(id, "ORE", 1)).isInstanceOf(AdventurerNotFoundException.class);
+        assertThatThrownBy(() -> service.addMaterial(id, "ORE", 1, UUID.randomUUID())).isInstanceOf(AdventurerNotFoundException.class);
+        assertThatThrownBy(() -> service.consumeMaterial(id, "ORE", 1, UUID.randomUUID())).isInstanceOf(AdventurerNotFoundException.class);
         verify(repository, never()).update(any(), anyLong());
     }
 
@@ -82,8 +96,8 @@ class MaterialServiceTest {
         when(repository.findVersionedById(id)).thenReturn(Optional.of(new VersionedAdventurer(adventurer, 0)));
 
         assertThatThrownBy(() -> service.getMaterial(id, code)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.addMaterial(id, code, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.consumeMaterial(id, code, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.addMaterial(id, code, 1, UUID.randomUUID())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.consumeMaterial(id, code, 1, UUID.randomUUID())).isInstanceOf(IllegalArgumentException.class);
         verify(repository, never()).update(any(), anyLong());
     }
 
@@ -93,8 +107,8 @@ class MaterialServiceTest {
         when(repository.findById(id)).thenReturn(Optional.of(adventurer));
         when(repository.findVersionedById(id)).thenReturn(Optional.of(new VersionedAdventurer(adventurer, 0)));
 
-        assertThatThrownBy(() -> service.addMaterial(id, "ORE", amount)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.consumeMaterial(id, "ORE", amount)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.addMaterial(id, "ORE", amount, UUID.randomUUID())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.consumeMaterial(id, "ORE", amount, UUID.randomUUID())).isInstanceOf(IllegalArgumentException.class);
         verify(repository, never()).update(any(), anyLong());
     }
 
@@ -104,8 +118,8 @@ class MaterialServiceTest {
         when(repository.findById(id)).thenReturn(Optional.of(adventurer));
         when(repository.findVersionedById(id)).thenReturn(Optional.of(new VersionedAdventurer(adventurer, 0)));
 
-        assertThatThrownBy(() -> service.addMaterial(id, "ORE", 1)).isInstanceOf(ArithmeticException.class);
-        assertThatThrownBy(() -> service.consumeMaterial(id, "WOOD", 1)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.addMaterial(id, "ORE", 1, UUID.randomUUID())).isInstanceOf(ArithmeticException.class);
+        assertThatThrownBy(() -> service.consumeMaterial(id, "WOOD", 1, UUID.randomUUID())).isInstanceOf(IllegalStateException.class);
         verify(repository, never()).update(any(), anyLong());
         assertThat(adventurer.materialQuantity("ORE")).isEqualTo(Integer.MAX_VALUE);
     }

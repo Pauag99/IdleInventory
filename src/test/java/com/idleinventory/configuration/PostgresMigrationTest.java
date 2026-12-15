@@ -96,8 +96,8 @@ class PostgresMigrationTest {
     @Test
     void migrationsAreRecordedAndNotRepeated() throws SQLException {
         assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(flyway.info().applied()).hasSize(3);
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
+        assertThat(flyway.info().applied()).hasSize(4);
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("4");
         assertThat(repository).isInstanceOf(JdbcAdventurerRepository.class);
     }
 
