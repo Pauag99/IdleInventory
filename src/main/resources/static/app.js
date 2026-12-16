@@ -46,6 +46,7 @@ function setBusy(value) {
   ui["new-movement"].disabled = value;
   ui["retry-movement"].hidden = !pendingMovement;
   ui["new-movement"].hidden = !pendingMovement;
+  if (typeof equipmentPanel !== "undefined") equipmentPanel.setDisabled(value || !active || !!pendingMovement, value || !active);
 }
 
 function empty(title, detail) {
@@ -69,6 +70,7 @@ function clearActive() {
   message(ui["inventory-message"], "");
   message(ui["movement-message"], "");
   empty("Un almacén por descubrir", "Selecciona un aventurero para ver sus existencias.");
+  if (typeof equipmentPanel !== "undefined") equipmentPanel.clear();
 }
 
 function activate(adventurer) {
@@ -165,6 +167,7 @@ async function selectAdventurer(action, id, name) {
     activate(adventurer);
     message(ui["identity-message"], action === "create" ? "Aventurero creado." : "Aventurero cargado.");
     await refreshInventory();
+    if (typeof equipmentPanel !== "undefined") await equipmentPanel.refresh();
   } catch (error) {
     const uncertain = action === "create" && error.status === 0;
     const detail = accepted ? "El aventurero fue creado, pero no se pudo leer su respuesta. Consulta su UUID antes de crear de nuevo."

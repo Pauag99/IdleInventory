@@ -12,7 +12,7 @@ El proyecto se desarrolla por fases y cada incremento se integra mediante issues
 
 Base ejecutable con Java 21 y Spring Boot 4.2.0, dominio de materiales, casos de uso, API REST e interfaz web. El perfil por defecto guarda datos en memoria; el perfil `postgres` conserva aventureros y materiales en PostgreSQL entre reinicios.
 
-El dominio también incorpora piezas de equipo individuales, con bloqueo frente al borrado, dentro del inventario de cada aventurero. Ambos repositorios conservan ese equipo junto con los materiales. La aplicación dispone de casos de uso y API REST para añadir, consultar, listar, bloquear, desbloquear y retirar piezas; todavía no se gestionan desde la interfaz web.
+El dominio también incorpora piezas de equipo individuales, con bloqueo frente al borrado, dentro del inventario de cada aventurero. Ambos repositorios conservan ese equipo junto con los materiales. La aplicación dispone de casos de uso y API REST para añadir, consultar, listar, bloquear, desbloquear y retirar piezas; también se gestionan desde un panel web separado de los materiales.
 
 ## Stack previsto
 
@@ -426,4 +426,19 @@ Invoke-RestMethod -Method Delete -Uri "$equipmentBase/$equipmentId/lock"
 Invoke-WebRequest -Method Delete -Uri "$equipmentBase/$equipmentId"
 ```
 
-Estas operaciones funcionan con el perfil temporal en memoria y con PostgreSQL. No incorporan interfaz web, equipar, desequipar, ranuras ni estadísticas.
+Estas operaciones funcionan con el perfil temporal en memoria y con PostgreSQL. No incorporan equipar, desequipar, ranuras ni estadísticas.
+## Gestión de equipo en la web
+
+El panel **Equipo** utiliza el aventurero activo y muestra por separado UUID, código exacto, estado de bloqueo y acciones. Al crear o cargar un aventurero se consultan materiales y equipo; el fallo de una consulta no impide la otra. Al cambiar de identidad se elimina inmediatamente el listado anterior.
+
+Para añadir una pieza, introduce su UUID o pulsa **Generar UUID de pieza**, escribe el código y pulsa **Añadir pieza**. La página respeta mayúsculas y espacios del código. Cada fila permite bloquear o desbloquear. **Borrar** está deshabilitado para piezas mostradas como bloqueadas y solicita confirmación identificando la pieza; la API vuelve a comprobar el bloqueo antes de borrarla.
+
+**Actualizar equipo** realiza únicamente un GET. Las operaciones aceptadas actualizan el listado; si el GET posterior falla se conserva el aviso de operación aceptada y se ofrece consultar de nuevo, sin repetirla. Los errores distinguen duplicados, piezas inexistentes, bloqueos y conflictos concurrentes.
+
+Una respuesta desconocida de alta, bloqueo o borrado no provoca reenvíos automáticos. Ante un alta desconocida se conserva el UUID y aparece **Consultar alta pendiente**, que consulta ese UUID mediante GET aunque se hayan editado los campos. Una pieza encontrada no debe volver a crearse. Una consulta que no la encuentra no se presenta como confirmación de fallo del envío original. Las referencias a altas pendientes solo duran mientras la página permanece abierta.
+
+Durante las peticiones se bloquean las operaciones y el cambio de aventurero. Un movimiento de materiales pendiente de resolver también bloquea las modificaciones de equipo, pero permite consultar. Se mantiene el reenvío idempotente de materiales; no se añade idempotencia para equipo.
+
+Los códigos se renderizan como texto. La revisión de interfaz se centra en escritorio; no se incorpora adaptación móvil. Las comprobaciones de `node src/test/js/run-ui-checks.mjs` cubren materiales y equipo con DOM y red simulados, incluidos confirmación de borrado, errores, resultados desconocidos y bloqueos compartidos.
+
+Los campos de código ofrecen sugerencias: ORE, WOOD y STONE para materiales; SWORD, SHIELD y HELMET para equipo. También admiten códigos escritos libremente. Son ejemplos de entrada, no un catálogo ni una restricción del servidor.

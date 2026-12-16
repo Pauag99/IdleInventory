@@ -4,6 +4,7 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../../main/resources/static/app.js", import.meta.url), "utf8");
 const storageSource = await readFile(new URL("../../main/resources/static/storage.js", import.meta.url), "utf8");
+const equipmentSource = await readFile(new URL("../../main/resources/static/equipment.js", import.meta.url), "utf8");
 const id = "550e8400-e29b-41d4-a716-446655440000";
 
 class Element {
@@ -19,11 +20,13 @@ class Element {
   replaceChildren(...children) { this.children = children; }
 }
 
-function harness() {
+export function harness(withEquipment = false) {
   const elements = new Map();
   const calls = [];
   const replies = [];
   let generated = 0;
+  let confirmResult = true;
+  const confirmations = [];
   const context = vm.createContext({
     document: {
       getElementById(key) { if (!elements.has(key)) elements.set(key, new Element()); return elements.get(key); },
@@ -31,6 +34,7 @@ function harness() {
     },
     crypto: { randomUUID: () => `550e8400-e29b-41d4-a716-${String(++generated).padStart(12, "0")}` },
     AbortSignal: { timeout: () => undefined },
+    window: { confirm: text => { confirmations.push(text); return confirmResult; } },
     fetch: async (path, options) => {
       calls.push({ path, options });
       assert.ok(replies.length, `Unexpected request: ${path}`);
@@ -41,6 +45,7 @@ function harness() {
     }
   });
   vm.runInContext(source, context);
+  if (withEquipment) vm.runInContext(equipmentSource, context);
   const el = (key) => elements.get(key);
   const respond = (status, data) => replies.push({ ok: status >= 200 && status < 300, status, json: async () => data });
   const finish = async () => {
@@ -64,9 +69,11 @@ function harness() {
   const activate = async () => {
     respond(201, { id, name: "Ada" });
     respond(200, { materials: [] });
+    if (withEquipment) respond(200, { adventurerId: id, equipment: [] });
     await select();
   };
-  return { el, calls, replies, respond, select, movement, activate, finish, context };
+  return { el, calls, replies, respond, select, movement, activate, finish, context,
+    confirmations, setConfirm: value => { confirmResult = value; } };
 }
 
 export async function runUiChecks() {
