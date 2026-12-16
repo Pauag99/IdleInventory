@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#193b36">
-  <title>IdleInventory · Almacén de materiales</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
-  <script src="/storage.js" defer></script>
+  <title>IdleInventory · Inventarios</title>
+  <link rel="stylesheet" href="/styles.css?v=40">
+  <script src="/app.js?v=40" defer></script>
+  <script src="/equipment.js?v=40" defer></script>
+  <script src="/storage.js?v=40" defer></script>
 </head>
 <body>
   <header class="topbar"><a class="brand" href="/">▧ <span>IdleInventory</span></a><span class="environment" id="storage-mode">CONSULTANDO ALMACENAMIENTO</span></header>
@@ -31,7 +32,6 @@
       </section>
       <section class="card inventory" aria-labelledby="inventory-title">
         <div class="section-heading inventory-heading"><div class="heading-group"><span class="step">02</span><h2 id="inventory-title">Almacén de materiales</h2></div><button id="refresh" type="button" class="secondary" disabled>Actualizar</button></div>
-        <p class="hint">Existencias disponibles · Los equipables tendrán su propio inventario.</p>
         <div id="inventory-message" class="message" role="status" aria-live="polite"></div>
         <div id="inventory-content" aria-busy="false"><div class="empty"><span aria-hidden="true">◇</span><h3>Un almacén por descubrir</h3><p>Selecciona un aventurero para ver sus existencias.</p></div></div>
       </section>
@@ -39,11 +39,28 @@
         <div class="section-heading"><span class="step">03</span><h2 id="movement-title">Registrar movimiento</h2></div>
         <form id="movement-form">
           <fieldset id="movement-fields" disabled>
-            <div class="movement-grid"><div><label for="material-code">Código del material</label><input id="material-code" required placeholder="ORE" aria-describedby="code-help"><p id="code-help" class="hint">Se respetan las mayúsculas y los espacios.</p></div><div><label for="amount">Cantidad</label><input id="amount" type="number" min="1" max="2147483647" step="1" required inputmode="numeric" placeholder="5"></div><div><label for="operation">Operación</label><select id="operation"><option value="entries">Añadir materiales</option><option value="consumptions">Consumir materiales</option></select></div><button type="submit">Registrar movimiento</button></div>
+            <div class="movement-grid"><div><label for="material-code">Código del material</label><input id="material-code" list="material-codes" required autocomplete="off" placeholder="ORE" aria-describedby="code-help"><datalist id="material-codes"><option value="ORE"></option><option value="WOOD"></option><option value="STONE"></option></datalist><p id="code-help" class="hint">Elige una sugerencia o escribe un código. Se respetan las mayúsculas y los espacios.</p></div><div><label for="amount">Cantidad</label><input id="amount" type="number" min="1" max="2147483647" step="1" required inputmode="numeric" placeholder="5"></div><div><label for="operation">Operación</label><select id="operation"><option value="entries">Añadir materiales</option><option value="consumptions">Consumir materiales</option></select></div><button type="submit">Registrar movimiento</button></div>
           </fieldset>
         </form>
         <div id="movement-message" class="message" role="status" aria-live="polite"></div>
         <div class="actions"><button id="retry-movement" type="button" class="secondary" hidden>Reenviar el mismo movimiento</button><button id="new-movement" type="button" class="secondary" hidden>Preparar otro movimiento</button></div>
+      </section>
+      <section class="card equipment" aria-labelledby="equipment-title">
+        <div class="section-heading inventory-heading"><h2 id="equipment-title">Equipo</h2><button id="refresh-equipment" type="button" class="secondary" disabled>Actualizar equipo</button></div>
+        <div id="equipment-message" class="message" role="status" aria-live="polite"></div>
+        <div id="equipment-content" aria-busy="false"><p class="hint">Selecciona un aventurero para consultar su equipo.</p></div>
+        <h3 class="equipment-form-title">Añadir pieza</h3>
+        <form id="equipment-form">
+          <fieldset id="equipment-fields" disabled>
+            <div class="equipment-form-grid">
+              <div><label for="equipment-id">UUID de la pieza</label><input id="equipment-id" required autocomplete="off" aria-describedby="equipment-id-help"><p id="equipment-id-help" class="hint">Introduce uno o genera un UUID nuevo.</p><button id="generate-equipment-id" type="button" class="secondary">Generar UUID de pieza</button></div>
+              <div><label for="equipment-code">Código de equipo</label><input id="equipment-code" list="equipment-codes" required autocomplete="off" aria-describedby="equipment-code-help"><datalist id="equipment-codes"><option value="SWORD"></option><option value="SHIELD"></option><option value="HELMET"></option></datalist><p id="equipment-code-help" class="hint">Elige una sugerencia o escribe un código. Se respetan las mayúsculas y los espacios.</p></div>
+              <button type="submit">Añadir pieza</button>
+            </div>
+          </fieldset>
+        </form>
+        <div id="equipment-operation-message" class="message" role="status" aria-live="polite"></div>
+        <button id="check-equipment-creation" type="button" class="secondary" hidden>Consultar alta pendiente</button>
       </section>
     </div>
     <footer><span class="dot" aria-hidden="true"></span><span id="storage-description" role="status">Consultando si los datos se conservan al reiniciar el servidor.</span></footer>
