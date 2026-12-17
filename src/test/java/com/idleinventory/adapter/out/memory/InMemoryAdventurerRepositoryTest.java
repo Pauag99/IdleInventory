@@ -13,6 +13,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class InMemoryAdventurerRepositoryTest {
+    @Test void activeEquipmentSurvivesUpdates() {
+        com.idleinventory.support.EquipmentRepositoryChecks.activeEquipment(new InMemoryAdventurerRepository(), UUID.randomUUID());
+    }
     @Test void equipmentRoundTripAndIsolation() {
         com.idleinventory.support.EquipmentRepositoryChecks.roundTripAndIsolation(new InMemoryAdventurerRepository(), UUID.randomUUID(), UUID.randomUUID());
     }

@@ -3,6 +3,7 @@
 - [ADR-001 · Separar dominio, casos de uso y adaptadores](ADR-001-capas.md)
 - [ADR-002 · Seleccionar memoria o PostgreSQL por perfil](ADR-002-persistencia.md)
 - [ADR-003 · Versionar el aventurero y registrar recibos de materiales](ADR-003-consistencia.md)
+- [ADR-004 · Separar las piezas de sus asignaciones a ranuras](ADR-004-equipo.md)
 
 Estos registros describen el diseño observable, no atribuyen fechas ni deliberaciones históricas. Las alternativas sirven para evaluar los costes de cada decisión.
 

@@ -7,6 +7,10 @@ import com.idleinventory.application.MaterialService;
 import com.idleinventory.application.port.out.AdventurerRepository;
 import com.idleinventory.domain.Adventurer;
 import com.idleinventory.domain.EquipmentItem;
+import com.idleinventory.domain.EquipmentSlot;
+import com.idleinventory.domain.EquipmentType;
+import static com.idleinventory.domain.EquipmentSlot.*;
+import static com.idleinventory.domain.EquipmentType.Gear.*;
 import static org.assertj.core.api.Assertions.*;
 
 public final class EquipmentRepositoryChecks {
@@ -14,6 +18,61 @@ public final class EquipmentRepositoryChecks {
     public static final UUID SECOND = UUID.fromString("80000000-0000-0000-0000-000000000002");
     public static final UUID THIRD = UUID.fromString("00000000-0000-0000-0000-000000000003");
     private EquipmentRepositoryChecks() {}
+
+    public static void activeEquipment(AdventurerRepository repository, UUID id) {
+        var hero = new Adventurer(id, "Ada");
+        var sword = new EquipmentType.Weapon(EquipmentType.WeaponType.SWORD, EquipmentType.Grip.TWO_HANDED);
+        hero.addEquipment(new EquipmentItem(FIRST, " Sword ", sword));
+        hero.lockEquipment(FIRST);
+        hero.equip(FIRST, MAIN_HAND);
+        hero.addEquipment(new EquipmentItem(SECOND, "shield", SHIELD));
+        var shortSword = new EquipmentType.Weapon(EquipmentType.WeaponType.SWORD, EquipmentType.Grip.ONE_HANDED);
+        hero.addEquipment(new EquipmentItem(THIRD, "short", shortSword));
+        var gear = java.util.Map.of(HEAD, HELMET, CHEST, CHEST_ARMOR, FEET, BOOTS,
+                RING_LEFT, RING, RING_RIGHT, RING, NECKLACE, COLLAR);
+        gear.forEach((slot, type) -> {
+            var item = new EquipmentItem(UUID.randomUUID(), type.name(), type);
+            hero.addEquipment(item);
+            hero.equip(item.id(), slot);
+        });
+        repository.register(hero);
+        var stale = repository.findVersionedById(id).orElseThrow();
+        var loaded = stale.adventurer();
+        assertThat(loaded.equipmentInventory()).containsOnlyKeys(SECOND, THIRD);
+        for (var slot : EquipmentSlot.values()) {
+            var expected = hero.equippedAt(slot).orElseThrow();
+            var actual = loaded.equippedAt(slot).orElseThrow();
+            assertThat(actual.id()).isEqualTo(expected.id());
+            assertThat(actual.type()).isEqualTo(expected.type());
+            assertThat(actual.equipmentCode()).isEqualTo(expected.equipmentCode());
+            assertThat(actual.isLocked()).isEqualTo(expected.isLocked());
+        }
+
+        var service = new MaterialService(repository);
+        var key = UUID.randomUUID();
+        service.addMaterial(id, "ORE", 3, key);
+        var current = repository.findVersionedById(id).orElseThrow();
+        var changed = current.adventurer();
+        assertThat(changed.equippedAt(OFF_HAND).orElseThrow().id()).isEqualTo(FIRST);
+        changed.equip(SECOND, OFF_HAND);
+        changed.equip(THIRD, MAIN_HAND);
+        changed.unequip(RING_RIGHT);
+        repository.update(changed, current.version());
+        assertThatThrownBy(() -> repository.update(loaded, stale.version()))
+                .isInstanceOf(AdventurerVersionConflictException.class);
+        service.addMaterial(id, "ORE", 3, key);
+        var saved = repository.findVersionedById(id).orElseThrow();
+        assertThat(saved.version()).isEqualTo(2);
+        var result = saved.adventurer();
+        assertThat(result.materialQuantity("ORE")).isEqualTo(3);
+        assertThat(result.equippedAt(MAIN_HAND).orElseThrow().type()).isEqualTo(shortSword);
+        assertThat(result.equippedAt(OFF_HAND).orElseThrow().id()).isEqualTo(SECOND);
+        assertThat(result.equippedAt(RING_RIGHT)).isEmpty();
+        assertThat(result.equipmentInventory()).containsOnlyKeys(FIRST, hero.equippedAt(RING_RIGHT).orElseThrow().id());
+        assertThat(result.getEquipment(FIRST).isLocked()).isTrue();
+        assertThat(result.getEquipment(FIRST).type()).isEqualTo(sword);
+    }
+
     public record Piece(UUID id, String code, boolean locked) {}
     public static List<Piece> pieces(Adventurer adventurer) {
         return adventurer.equipmentInventory().values().stream()

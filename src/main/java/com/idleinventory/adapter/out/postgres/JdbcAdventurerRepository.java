@@ -1,5 +1,8 @@
 package com.idleinventory.adapter.out.postgres;
 
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +18,9 @@ import com.idleinventory.application.port.out.VersionedAdventurer;
 import com.idleinventory.application.port.out.AdventurerRepository;
 import com.idleinventory.domain.Adventurer;
 import com.idleinventory.domain.EquipmentItem;
+import com.idleinventory.domain.EquipmentSlot;
+import com.idleinventory.domain.EquipmentType;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -86,29 +92,51 @@ public final class JdbcAdventurerRepository implements AdventurerRepository {
             if (!rows.next()) return Optional.empty();
             var adventurer = new Adventurer(rows.getObject("id", UUID.class), rows.getString("name"));
             long version = rows.getLong("version");
+            var assignments = new HashMap<UUID, EnumSet<EquipmentSlot>>();
             do {
                 var code = rows.getString("material_code");
                 if (code != null && rows.getInt("quantity") > 0) {
                     adventurer.addMaterial(code, rows.getInt("quantity"));
                 }
                 var itemId = rows.getObject("equipment_id", UUID.class);
-                if (itemId != null) {
-                    var item = new EquipmentItem(itemId, rows.getString("equipment_code"));
+                var slot = rows.getString("slot");
+                if (slot != null) {
+                    assignments.computeIfAbsent(itemId, ignored -> EnumSet.noneOf(EquipmentSlot.class))
+                            .add(EquipmentSlot.valueOf(slot));
+                } else if (itemId != null) {
+                    var type = rows.getString("item_type");
+                    EquipmentType classification = type.equals("WEAPON")
+                            ? new EquipmentType.Weapon(EquipmentType.WeaponType.valueOf(rows.getString("weapon_type")),
+                                    EquipmentType.Grip.valueOf(rows.getString("grip")))
+                            : EquipmentType.Gear.valueOf(type);
+                    var item = new EquipmentItem(itemId, rows.getString("equipment_code"), classification);
                     if (rows.getBoolean("locked")) item.lock();
                     adventurer.addEquipment(item);
                 }
             } while (rows.next());
+            // Validate the full set before equip can silently fill a missing hand.
+            assignments.forEach((itemId, slots) -> {
+                var target = slots.iterator().next();
+                if (!adventurer.getEquipment(itemId).type().slotsFor(target).equals(slots)) {
+                    throw new DataIntegrityViolationException("Invalid slots for equipment " + itemId + ": " + slots);
+                }
+                adventurer.equip(itemId, target);
+            });
             return Optional.of(new VersionedAdventurer(adventurer, version));
         };
         return jdbc.query("""
                 WITH target AS (SELECT id, name, version FROM adventurers WHERE id = ?)
                 SELECT a.id, a.name, a.version, m.material_code, m.quantity,
-                       NULL::uuid AS equipment_id, NULL::text AS equipment_code, NULL::boolean AS locked
+                       NULL::uuid AS equipment_id, NULL::text AS equipment_code, NULL::boolean AS locked,
+                       NULL::text AS item_type, NULL::text AS weapon_type, NULL::text AS grip, NULL::text AS slot
                 FROM target a LEFT JOIN material_stocks m ON m.adventurer_id = a.id
                 UNION ALL
                 SELECT a.id, a.name, a.version, NULL::text, NULL::integer,
-                       e.equipment_id, e.equipment_code, e.locked
+                       e.equipment_id, e.equipment_code, e.locked, e.item_type, e.weapon_type, e.grip, NULL
                 FROM target a JOIN equipment_items e ON e.adventurer_id = a.id
+                UNION ALL
+                SELECT a.id, a.name, a.version, NULL, NULL, s.equipment_id, NULL, NULL, NULL, NULL, NULL, s.slot
+                FROM target a JOIN equipment_slots s ON s.adventurer_id = a.id
                 """, extractor, id);
     }
 
@@ -139,9 +167,32 @@ public final class JdbcAdventurerRepository implements AdventurerRepository {
     }
 
     private void insertEquipment(Adventurer adventurer) {
-        adventurer.equipmentInventory().values().forEach(item -> jdbc.update(
-                "INSERT INTO equipment_items(adventurer_id, equipment_id, equipment_code, locked) VALUES (?, ?, ?, ?)",
-                adventurer.id(), item.id(), item.equipmentCode(), item.isLocked()));
+        var items = new HashMap<>(adventurer.equipmentInventory());
+        var slots = new EnumMap<EquipmentSlot, UUID>(EquipmentSlot.class);
+        for (var slot : EquipmentSlot.values()) {
+            adventurer.equippedAt(slot).ifPresent(item -> {
+                items.putIfAbsent(item.id(), item);
+                slots.put(slot, item.id());
+            });
+        }
+        items.values().forEach(item -> insertItem(adventurer.id(), item));
+        slots.forEach((slot, itemId) -> jdbc.update(
+                "INSERT INTO equipment_slots(adventurer_id, slot, equipment_id) VALUES (?, ?, ?)",
+                adventurer.id(), slot.name(), itemId));
+    }
+
+    private void insertItem(UUID adventurerId, EquipmentItem item) {
+        String sql = """
+                INSERT INTO equipment_items(adventurer_id, equipment_id, equipment_code, locked,
+                                            item_type, weapon_type, grip)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """;
+        switch (item.type()) {
+            case EquipmentType.Gear gear -> jdbc.update(sql, adventurerId, item.id(), item.equipmentCode(),
+                    item.isLocked(), gear.name(), null, null);
+            case EquipmentType.Weapon weapon -> jdbc.update(sql, adventurerId, item.id(), item.equipmentCode(),
+                    item.isLocked(), "WEAPON", weapon.type().name(), weapon.grip().name());
+        }
     }
 
     private static void requireAdventurer(Adventurer adventurer) {

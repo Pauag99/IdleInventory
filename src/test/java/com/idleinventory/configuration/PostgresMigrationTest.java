@@ -96,8 +96,8 @@ class PostgresMigrationTest {
     @Test
     void migrationsAreRecordedAndNotRepeated() throws SQLException {
         assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(flyway.info().applied()).hasSize(5);
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
+        assertThat(flyway.info().applied()).hasSize(6);
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("6");
         assertThat(repository).isInstanceOf(JdbcAdventurerRepository.class);
     }
 
@@ -184,6 +184,21 @@ class PostgresMigrationTest {
         }
     }
 
+    @Test void equipmentClassificationAndSlotConstraints() throws SQLException {
+        var piece = UUID.randomUUID();
+        String insert = "INSERT INTO equipment_items VALUES (?, ?, 'item', false, ?, ?, ?)";
+        rejects("23514", insert, id, piece, "WEAPON", "AXE", null);
+        rejects("23514", insert, id, piece, "WEAPON", null, "ONE_HANDED");
+        rejects("23514", insert, id, piece, "RING", "AXE", "ONE_HANDED");
+        rejects("23514", insert, id, piece, "UNKNOWN", null, null);
+        execute(insert, id, piece, "RING", null, null);
+        String assign = "INSERT INTO equipment_slots VALUES (?, ?, ?)";
+        rejects("23514", assign, id, "UNKNOWN", piece);
+        rejects("23503", assign, UUID.randomUUID(), "RING_LEFT", piece);
+        execute(assign, id, "RING_LEFT", piece);
+        rejects("23505", assign, id, "RING_LEFT", piece);
+    }
+
     @Test void equipmentMigrationPreservesExistingVersionMaterialsAndReceipts() throws SQLException {
         String schema = "issue34_" + UUID.randomUUID().toString().replace("-", "");
         var key = UUID.randomUUID();
@@ -203,9 +218,21 @@ class PostgresMigrationTest {
                     insert.setObject(1, id); insert.setObject(2, key); insert.setString(3, "ENTRY");
                     insert.setString(4, "ORE"); insert.setInt(5, 5); insert.setInt(6, 5); insert.executeUpdate();
                 }
+                Flyway.configure().dataSource(migrationDataSource).schemas(schema).defaultSchema(schema).target("5").load().migrate();
+                isolated.setSchema(schema);
+                var legacy = UUID.randomUUID();
+                var jdbc = new org.springframework.jdbc.core.JdbcTemplate(migrationDataSource);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM equipment_items", Long.class)).isZero();
+                jdbc.update("INSERT INTO equipment_items VALUES (?, ?, ' SWORD ', true)", id, legacy);
                 var result = Flyway.configure().dataSource(migrationDataSource).schemas(schema).defaultSchema(schema).load().migrate();
                 assertThat(result.migrationsExecuted).isEqualTo(1);
                 isolated.setSchema(schema);
+                assertThat(jdbc.queryForObject("""
+                        SELECT count(*) FROM equipment_items WHERE adventurer_id = ? AND equipment_id = ?
+                        AND equipment_code = ' SWORD ' AND locked AND item_type = 'UNCLASSIFIED'
+                        AND weapon_type IS NULL AND grip IS NULL
+                        """, Long.class, id, legacy)).isEqualTo(1);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM equipment_slots", Long.class)).isZero();
                 try (var statement = isolated.prepareStatement("""
                         SELECT a.name, a.version, m.quantity, r.idempotency_key, r.operation,
                                r.material_code, r.amount, r.result_quantity,
@@ -224,7 +251,7 @@ class PostgresMigrationTest {
                         assertThat(rows.getString("material_code")).isEqualTo("ORE");
                         assertThat(rows.getInt("amount")).isEqualTo(5);
                         assertThat(rows.getInt("result_quantity")).isEqualTo(5);
-                        assertThat(rows.getLong("equipment_count")).isZero();
+                        assertThat(rows.getLong("equipment_count")).isEqualTo(1);
                         assertThat(rows.next()).isFalse();
                     }
                 }

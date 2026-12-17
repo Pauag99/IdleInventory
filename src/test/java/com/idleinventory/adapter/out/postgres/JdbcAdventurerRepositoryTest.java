@@ -6,6 +6,9 @@ import com.idleinventory.application.AdventurerAlreadyExistsException;
 import com.idleinventory.application.AdventurerNotFoundException;
 import com.idleinventory.application.port.out.AdventurerRepository;
 import com.idleinventory.domain.Adventurer;
+import com.idleinventory.domain.EquipmentItem;
+import com.idleinventory.domain.EquipmentSlot;
+import com.idleinventory.domain.EquipmentType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -26,6 +29,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("postgres")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class JdbcAdventurerRepositoryTest {
+    @Test void activeEquipmentSurvivesUpdates() {
+        com.idleinventory.support.EquipmentRepositoryChecks.activeEquipment(repository, id);
+    }
+
+    @Test void rejectsIncompleteOrIncompatibleAssignmentsInsteadOfRepairingThem() {
+        repository.register(new Adventurer(id, "Ada"));
+        jdbc.update("INSERT INTO equipment_items VALUES (?, ?, 'axe', false, 'WEAPON', 'AXE', 'TWO_HANDED')", id, otherId);
+        jdbc.update("INSERT INTO equipment_slots VALUES (?, 'MAIN_HAND', ?)", id, otherId);
+        assertThatThrownBy(() -> repository.findById(id)).isInstanceOf(DataIntegrityViolationException.class);
+        jdbc.update("UPDATE equipment_slots SET slot = 'HEAD' WHERE adventurer_id = ?", id);
+        assertThatThrownBy(() -> repository.findById(id)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     @Test void equipmentRoundTripAndIsolation() {
         com.idleinventory.support.EquipmentRepositoryChecks.roundTripAndIsolation(repository, id, otherId);
     }
@@ -243,6 +259,36 @@ class JdbcAdventurerRepositoryTest {
         assertThat(repository.findById(id)).isEmpty();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM material_stocks WHERE adventurer_id = ?", Long.class, id)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM equipment_items WHERE adventurer_id = ?", Long.class, id)).isZero();
+    }
+
+    @Test void failureOnSecondHandRollsBackSlotsItemsMaterialsAndVersion() {
+        var hero = new Adventurer(id, "Ada");
+        hero.addEquipment(new EquipmentItem(otherId, "shield", EquipmentType.Gear.SHIELD));
+        hero.equip(otherId, EquipmentSlot.OFF_HAND);
+        repository.register(hero);
+
+        var failingJdbc = new JdbcTemplate(dataSource) {
+            @Override public int update(String sql, Object... args) {
+                if (sql.startsWith("INSERT INTO equipment_slots") && "OFF_HAND".equals(args[1])) {
+                    throw new DataIntegrityViolationException("Injected second hand failure");
+                }
+                return super.update(sql, args);
+            }
+        };
+        var failing = new JdbcAdventurerRepository(failingJdbc, transactionManager);
+        hero.addMaterial("ORE", 2);
+        hero.addEquipment(new EquipmentItem(id, "axe",
+                new EquipmentType.Weapon(EquipmentType.WeaponType.AXE, EquipmentType.Grip.TWO_HANDED)));
+        hero.equip(id, EquipmentSlot.MAIN_HAND);
+        assertThatThrownBy(() -> failing.update(hero, 0)).isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessage("Injected second hand failure");
+
+        var saved = repository.findVersionedById(id).orElseThrow();
+        assertThat(saved.version()).isZero();
+        assertThat(saved.adventurer().materialInventory()).isEmpty();
+        assertThat(saved.adventurer().equipmentInventory()).isEmpty();
+        assertThat(saved.adventurer().equippedAt(EquipmentSlot.MAIN_HAND)).isEmpty();
+        assertThat(saved.adventurer().equippedAt(EquipmentSlot.OFF_HAND).orElseThrow().id()).isEqualTo(otherId);
     }
 
     @Test void equipmentFailureRestoresIdentityMaterialsEquipmentAndVersion() {
