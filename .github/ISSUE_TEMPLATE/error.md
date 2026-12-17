@@ -1,7 +1,10 @@
 ---
 name: Error
 about: Describir un comportamiento reproducible
+labels: bug
 ---
+
+<!-- Tipo Bug si está disponible. Revisar responsable, área, proyecto y entrega según CONTRIBUTING.md. -->
 
 ## Comportamiento observado y esperado
 

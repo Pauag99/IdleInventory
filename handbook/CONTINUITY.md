@@ -9,6 +9,8 @@
 
 ## Al retomar trabajo
 
+Consulta el [tablero](https://github.com/users/Pauag99/projects/1) y las [milestones](https://github.com/Pauag99/IdleInventory/milestones). Localiza la tarjeta por repositorio y número, comprueba responsable, tipo, etiquetas y entrega, y contrasta su estado con la rama, el issue y la PR según las [convenciones](../CONTRIBUTING.md#planificación-en-github). Si no tienes acceso al tablero, recupera el trabajo desde Git y GitHub e indica qué estado queda sin verificar.
+
 - Lee las instrucciones aplicables, el [contexto](PROJECT_CONTEXT.md), la [visión](PRODUCT_VISION.md) y los ADR vigentes. Separa las previsiones de los comportamientos probados.
 - Ejecuta `git status -sb`, `git branch -vv`, `git fetch origin` y `git log -5 --oneline origin/main`. Revisa `git diff`, `git diff --cached` y `git diff --stat origin/main...HEAD`. La última comparación no incluye cambios sin commit.
 - Contrasta [issues](https://github.com/Pauag99/IdleInventory/issues) y [PR](https://github.com/Pauag99/IdleInventory/pulls), incluidas las últimas integradas. Lee alcance, criterios y revisiones. No deduzcas un cierre a partir del nombre de rama ni un merge de un commit local.
