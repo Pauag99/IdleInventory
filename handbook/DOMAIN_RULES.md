@@ -15,7 +15,9 @@ El aventurero es la unidad de consistencia. Las cinco primeras filas describen i
 
 **Ejemplo de reconciliación.** Una entrada de 5 con clave A y un consumo de 3 con clave B dejan 2. Reenviar A devuelve 5, no 7: se devuelve el resultado original y el saldo sigue siendo 2. Para equipo, tras perder la respuesta de un alta, se consulta el UUID de pieza en lugar de aplicar este mecanismo. Véanse los [errores y ejemplos HTTP](API_CONTRACTS.md).
 
-## Equipo activo del aventurero (solo dominio)
+## Equipo activo del aventurero
+
+El [contrato de repositorio](../src/test/java/com/idleinventory/support/EquipmentRepositoryChecks.java) comprueba en memoria y PostgreSQL que la clasificación y las asignaciones sobreviven a la recarga, a los movimientos de materiales y a los conflictos de versión.
 
 Las ocho [ranuras](../src/main/java/com/idleinventory/domain/EquipmentSlot.java) empiezan vacías. El [tipo de pieza](../src/main/java/com/idleinventory/domain/EquipmentType.java) determina qué ranuras ocupa, no el código. Las piezas creadas sin tipo siguen siendo válidas en el almacén, pero no se pueden equipar (`UNCLASSIFIED`).
 

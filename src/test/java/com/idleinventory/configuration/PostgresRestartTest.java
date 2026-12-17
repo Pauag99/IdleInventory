@@ -3,6 +3,9 @@ package com.idleinventory.configuration;
 import java.util.UUID;
 
 import com.idleinventory.IdleInventoryApplication;
+import com.idleinventory.domain.EquipmentItem;
+import com.idleinventory.domain.EquipmentSlot;
+import com.idleinventory.domain.EquipmentType;
 import com.idleinventory.application.port.in.AddMaterialUseCase;
 import com.idleinventory.application.port.in.ConsumeMaterialUseCase;
 import com.idleinventory.application.port.in.CreateAdventurerUseCase;
@@ -24,12 +27,14 @@ class PostgresRestartTest {
         var id = UUID.randomUUID();
         var entryKey = UUID.randomUUID();
         var consumptionKey = UUID.randomUUID();
+        var sword = new EquipmentType.Weapon(EquipmentType.WeaponType.SWORD, EquipmentType.Grip.TWO_HANDED);
         try (var first = new SpringApplicationBuilder(IdleInventoryApplication.class)
                 .profiles("postgres").web(WebApplicationType.NONE).run()) {
             first.getBean(CreateAdventurerUseCase.class).create(id, "Restart test");
             var repository = first.getBean(com.idleinventory.application.port.out.AdventurerRepository.class);
             var loaded = repository.findVersionedById(id).orElseThrow();
-            loaded.adventurer().addEquipment(new com.idleinventory.domain.EquipmentItem(id, " SWORD "));
+            loaded.adventurer().addEquipment(new EquipmentItem(id, " SWORD ", sword));
+            loaded.adventurer().equip(id, EquipmentSlot.MAIN_HAND);
             loaded.adventurer().lockEquipment(id);
             repository.update(loaded.adventurer(), loaded.version());
             first.getBean(AddMaterialUseCase.class).addMaterial(id, "ORE", 5, entryKey);
@@ -48,7 +53,10 @@ class PostgresRestartTest {
                         .findVersionedById(id).orElseThrow().version()).isEqualTo(3);
                 var recovered = second.getBean(com.idleinventory.application.port.out.AdventurerRepository.class)
                         .findById(id).orElseThrow();
-                assertThat(recovered.equipmentInventory()).hasSize(1);
+                assertThat(recovered.equipmentInventory()).isEmpty();
+                assertThat(recovered.getEquipment(id).type()).isEqualTo(sword);
+                assertThat(recovered.equippedAt(EquipmentSlot.MAIN_HAND).orElseThrow().id()).isEqualTo(id);
+                assertThat(recovered.equippedAt(EquipmentSlot.OFF_HAND).orElseThrow().id()).isEqualTo(id);
                 assertThat(recovered.getEquipment(id).equipmentCode()).isEqualTo(" SWORD ");
                 assertThat(recovered.getEquipment(id).isLocked()).isTrue();
             } finally {

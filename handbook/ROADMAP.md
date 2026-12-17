@@ -4,7 +4,7 @@ La [base disponible](PROJECT_CONTEXT.md) cubre inventario manual, persistencia o
 
 | Horizonte | Resultado buscado | Decisión o evidencia previa |
 | --- | --- | --- |
-| Equipo | Llevar el equipamiento a persistencia, casos de uso, API e interfaz; evaluar operaciones masivas. | Conservar las [reglas de ranuras](DOMAIN_RULES.md) y definir la migración de piezas sin clasificar. |
+| Equipo | Llevar el equipamiento a casos de uso, API e interfaz; evaluar operaciones masivas. | Conservar las [reglas de ranuras](DOMAIN_RULES.md) y definir cómo clasificar las piezas existentes. |
 | Escala | Medir lecturas y escrituras con inventarios grandes. | Registrar carga, latencia y planes de consulta antes de decidir índices o paginación. |
 | Progresión idle | Zonas, expediciones y recogida única de recompensas. | Definir duración, dificultad y comportamiento ante solicitudes simultáneas. |
 | Botín y mejoras | Diferenciar piezas por rareza, estadísticas y coste de mejora. | Acordar cómo se consumen recursos y evoluciona la identidad de la pieza. |

@@ -42,6 +42,7 @@ Flyway aplica las migraciones SQL de `src/main/resources/db/migration` al arranc
 - `V3`: versión no negativa del aventurero para controlar actualizaciones concurrentes; los aventureros existentes empiezan en cero y conservan sus materiales.
 - `V4`: resultados de idempotencia por aventurero y clave UUID, sin modificar los aventureros ni materiales existentes.
 - `V5`: piezas de equipo por aventurero, con UUID, código exacto y bloqueo. Los aventureros existentes comienzan sin equipo y conservan materiales, versiones y resultados de idempotencia.
+- [V6](../src/main/resources/db/migration/V6__persist_equipment_slots.sql): añade clasificación, familia de arma y agarre a las piezas. Las anteriores quedan almacenadas como `UNCLASSIFIED`, sin inferir su tipo del código. La tabla `equipment_slots` empieza vacía.
 
 `material_stocks` utiliza una clave por aventurero y código exacto. Los códigos distinguen mayúsculas y conservan sus espacios. La cantidad es un entero no nulo y no negativo.
 
@@ -82,7 +83,9 @@ Los tres servicios utilizan el mismo puerto de repositorio. La configuración se
 
 El registro y la actualización guardan la identidad y el inventario dentro de una transacción. Si una escritura falla, se revierte la operación completa. Los UUID duplicados conservan el aventurero original; actualizar uno inexistente se rechaza.
 
-La consulta recupera identidad, versión, materiales y equipo mediante una única sentencia parametrizada y reconstruye un objeto de dominio independiente. Las dos colecciones se leen con `UNION ALL`, sin cruzarlas entre sí para evitar duplicar filas. Las modificaciones de dominio solo se guardan explícitamente mediante el repositorio. Las existencias cero no se guardan como materiales disponibles.
+Una sola sentencia parametrizada lee identidad, versión, materiales, piezas y asignaciones mediante `UNION ALL`. Así todas las filas pertenecen a la misma instantánea y no se multiplican entre colecciones. Las existencias cero no se guardan como materiales disponibles.
+
+El [adaptador JDBC](../src/main/java/com/idleinventory/adapter/out/postgres/JdbcAdventurerRepository.java) guarda cada pieza una vez y después inserta una fila por ranura ocupada. Al actualizar, la eliminación de las piezas anteriores elimina sus asignaciones en cascada dentro de la misma transacción. Al leer, el adaptador agrupa las ranuras por UUID y exige que el conjunto coincida con el que requiere el dominio. Una asignación incompleta o incompatible provoca un error de integridad, no una reparación silenciosa. Véase [ADR-004](decisions/ADR-004-equipo.md).
 
 Cada aventurero mantiene el inventario de equipo privado, separado del almacén de materiales. Las consultas y las copias profundas conservan UUID, código y bloqueo sin compartir piezas mutables. La tabla `equipment_items` identifica cada pieza por la combinación de aventurero y UUID, exige códigos no nulos ni en blanco según el criterio de Java y conserva mayúsculas y espacios. No se comprueba unicidad de piezas entre aventureros ni se incorporan transferencias.
 
