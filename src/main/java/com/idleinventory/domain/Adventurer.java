@@ -1,6 +1,7 @@
 package com.idleinventory.domain;
 
 import java.util.UUID;
+import java.util.Optional;
 import java.util.SortedMap;
 
 public final class Adventurer {
@@ -52,6 +53,18 @@ public final class Adventurer {
 
     public EquipmentItem getEquipment(UUID itemId) {
         return equipment.get(itemId);
+    }
+
+    public Optional<EquipmentItem> equippedAt(EquipmentSlot slot) {
+        return equipment.equippedAt(slot);
+    }
+
+    public void equip(UUID itemId, EquipmentSlot slot) {
+        equipment.equip(itemId, slot);
+    }
+
+    public void unequip(EquipmentSlot slot) {
+        equipment.unequip(slot);
     }
 
     public SortedMap<UUID, EquipmentItem> equipmentInventory() {
