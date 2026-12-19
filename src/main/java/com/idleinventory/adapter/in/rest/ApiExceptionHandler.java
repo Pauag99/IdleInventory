@@ -7,6 +7,8 @@ import com.idleinventory.application.AdventurerAlreadyExistsException;
 import com.idleinventory.application.AdventurerNotFoundException;
 import com.idleinventory.application.AdventurerVersionConflictException;
 import com.idleinventory.application.IdempotencyConflictException;
+import com.idleinventory.domain.IncompatibleSlotException;
+import com.idleinventory.domain.ItemEquippedException;
 import com.idleinventory.domain.InsufficientMaterialStockException;
 import com.idleinventory.domain.MaterialStockOverflowException;
 import com.idleinventory.domain.EquipmentItemAlreadyExistsException;
@@ -20,6 +22,16 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(IncompatibleSlotException.class)
+    public ResponseEntity<Object> incompatibleSlot(IncompatibleSlotException exception) {
+        return equipmentProblem(HttpStatus.CONFLICT, "Equipment item is incompatible with this slot.", "equipment-incompatible");
+    }
+
+    @ExceptionHandler(ItemEquippedException.class)
+    public ResponseEntity<Object> alreadyEquipped(ItemEquippedException exception) {
+        return equipmentProblem(HttpStatus.CONFLICT, "Equipment item is already equipped.", "equipment-equipped");
+    }
 
     @ExceptionHandler(EquipmentItemAlreadyExistsException.class)
     public ResponseEntity<Object> equipmentDuplicate(EquipmentItemAlreadyExistsException exception) {

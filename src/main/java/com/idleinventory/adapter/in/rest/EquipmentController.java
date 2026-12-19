@@ -29,7 +29,8 @@ public class EquipmentController {
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<EquipmentResponse> add(@PathVariable String adventurerId, @RequestBody AddEquipmentRequest request) {
-        var response = EquipmentResponse.from(add.addEquipment(EquipmentIds.parse(adventurerId), request.validatedId(), request.validatedCode()));
+        var response = EquipmentResponse.from(add.addEquipment(EquipmentIds.parse(adventurerId),
+                request.equipmentId(), request.equipmentCode(), request.type()));
         return ResponseEntity.created(URI.create("/api/adventurers/" + response.adventurerId() + "/equipment/" + response.equipmentId())).body(response);
     }
 

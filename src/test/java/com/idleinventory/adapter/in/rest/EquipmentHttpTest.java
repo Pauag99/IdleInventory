@@ -161,6 +161,121 @@ class EquipmentHttpTest {
         assertVersion(0);
     }
 
+    private final String loadout = "/api/adventurers/" + id + "/loadout";
+
+    @Test void swapsTwoHandedWeaponAndShieldWithoutDuplicatingOrLosingItems() throws Exception {
+        var empty = slots();
+        assertThat(empty.size()).isEqualTo(8);
+        for (String slot : new String[]{"MAIN_HAND", "OFF_HAND", "HEAD", "CHEST", "FEET", "RING_LEFT", "RING_RIGHT", "NECKLACE"}) {
+            assertThat(empty.get(slot).isNull()).isTrue();
+        }
+        var bow = send("POST", base(id), json.writeValueAsString(Map.of("equipmentId", piece,
+                "equipmentCode", "LONG_BOW", "type", "WEAPON", "weaponType", "BOW", "grip", "TWO_HANDED")));
+        assertThat(bow.statusCode()).isEqualTo(201);
+        var shield = send("POST", base(id), json.writeValueAsString(Map.of("equipmentId", second,
+                "equipmentCode", "BUCKLER", "type", "SHIELD")));
+        assertThat(shield.statusCode()).isEqualTo(201);
+        assertThat(json.readTree(shield.body()).get("type").asString()).isEqualTo("SHIELD");
+        var main = loadout + "/MAIN_HAND";
+        var off = loadout + "/OFF_HAND";
+        assertNoContent(send("PUT", main, equipBody(piece)));
+        var active = slots();
+        var weapon = active.get("MAIN_HAND");
+        assertThat(active.get("OFF_HAND")).isEqualTo(weapon);
+        assertThat(weapon.get("equipmentId").asString()).isEqualTo(piece.toString());
+        assertThat(weapon.get("type").asString()).isEqualTo("WEAPON");
+        assertThat(weapon.get("weaponType").asString()).isEqualTo("BOW");
+        assertThat(weapon.get("grip").asString()).isEqualTo("TWO_HANDED");
+        assertThat(weapon.has("adventurerId")).isFalse();
+        assertThat(json.readTree(send("GET", path(id, piece), "").body())).isEqualTo(json.readTree(bow.body()));
+        var stored = json.readTree(send("GET", base(id), "").body()).get("equipment");
+        assertThat(stored.size()).isEqualTo(1);
+        assertThat(stored.get(0)).isEqualTo(json.readTree(shield.body()));
+        assertProblem(send("PUT", main, equipBody(second)), 409, "equipment-incompatible");
+        assertProblem(send("PUT", off, equipBody(piece)), 409, "equipment-equipped");
+        assertProblem(send("DELETE", path(id, piece), ""), 409, "equipment-equipped");
+        assertThat(slots()).isEqualTo(active);
+        assertVersion(3);
+        assertNoContent(send("PUT", off, equipBody(second)));
+        var replaced = slots();
+        assertThat(replaced.get("MAIN_HAND").isNull()).isTrue();
+        assertThat(replaced.get("OFF_HAND").get("equipmentId").asString()).isEqualTo(second.toString());
+        assertThat(json.readTree(send("GET", base(id), "").body()).get("equipment").get(0)).isEqualTo(json.readTree(bow.body()));
+        assertNoContent(send("PUT", off, equipBody(piece)));
+        assertNoContent(send("DELETE", main, ""));
+        assertNoContent(send("DELETE", off, ""));
+        assertThat(slots()).isEqualTo(empty);
+        assertVersion(6);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {
+            "\"type\":null", "\"type\":7", "\"type\":\"UNKNOWN\"", "\"grip\":\"ONE_HANDED\"",
+            "\"type\":\"HELMET\",\"weaponType\":null", "\"type\":\"WEAPON\"",
+            "\"type\":\"WEAPON\",\"weaponType\":\"BOW\"",
+            "\"type\":\"WEAPON\",\"weaponType\":\"BOW\",\"grip\":\"INVALID\"",
+            "\"type\":\"WEAPON\",\"weaponType\":false,\"grip\":\"ONE_HANDED\""})
+    void rejectsInvalidClassificationBeforeWriting(String fields) throws Exception {
+        String invalid = "{\"equipmentId\":\"" + piece + "\",\"equipmentCode\":\"SWORD\"," + fields + "}";
+        assertProblem(send("POST", base(id), invalid), 400, "http-400");
+        assertVersion(0);
+    }
+
+    @Test void validatesLoadoutAndDistinguishesMissingResourcesFromConflicts() throws Exception {
+        var head = loadout + "/HEAD";
+        var missing = "/api/adventurers/" + UUID.randomUUID() + "/loadout";
+        assertProblem(send("GET", missing, ""), 404, "http-404");
+        assertProblem(send("PUT", missing + "/HEAD", equipBody(piece)), 404, "http-404");
+        assertProblem(send("DELETE", missing + "/HEAD", ""), 404, "http-404");
+        assertProblem(send("GET", "/api/adventurers/bad/loadout", ""), 400, "http-400");
+        assertProblem(send("DELETE", loadout + "/head", ""), 400, "http-400");
+        assertProblem(send("PUT", loadout + "/UNKNOWN", equipBody(piece)), 400, "http-400");
+        for (String invalid : new String[]{"{", "{}", "{\"equipmentId\":null}", "{\"equipmentId\":1}", "{\"equipmentId\":\"1-1-1-1-1\"}"}) {
+            assertProblem(send("PUT", head, invalid), 400, "http-400");
+        }
+        assertProblem(send("PUT", head, equipBody(piece)), 404, "equipment-not-found");
+        assertPiece(send("POST", base(id), body(piece, "HELMET")), 201, id, piece, "HELMET", false);
+        assertProblem(send("PUT", head, equipBody(piece)), 409, "equipment-incompatible");
+        assertVersion(1);
+    }
+
+    @Test void lockedRingCanChangeSlotsOnlyAfterUnequippingAndPreservesMaterialReceipts() throws Exception {
+        var key = UUID.randomUUID();
+        var material = "/api/adventurers/" + id + "/materials/ORE/entries";
+        assertThat(materialEntry(material, key).statusCode()).isEqualTo(200);
+        var body = json.writeValueAsString(Map.of("equipmentId", piece, "equipmentCode", "GOLD", "type", "RING"));
+        assertThat(send("POST", base(id), body).statusCode()).isEqualTo(201);
+        var lock = send("PUT", path(id, piece) + "/lock", "");
+        assertThat(json.readTree(lock.body()).get("type").asString()).isEqualTo("RING");
+        var right = loadout + "/RING_RIGHT";
+        var left = loadout + "/RING_LEFT";
+        assertNoContent(send("PUT", right, equipBody(piece)));
+        assertProblem(send("PUT", left, equipBody(piece)), 409, "equipment-equipped");
+        assertThat(slots().get("RING_RIGHT").get("locked").asBoolean()).isTrue();
+        assertNoContent(send("DELETE", right, ""));
+        assertNoContent(send("PUT", left, equipBody(piece)));
+        assertThat(materialEntry(material, key).statusCode()).isEqualTo(200);
+        assertThat(repository.findById(id).orElseThrow().materialQuantity("ORE")).isEqualTo(5);
+        assertThat(slots().get("RING_LEFT").get("equipmentId").asString()).isEqualTo(piece.toString());
+        assertVersion(6);
+    }
+
+    private JsonNode slots() throws Exception {
+        var response = send("GET", loadout, "");
+        assertThat(response.statusCode()).isEqualTo(200);
+        var node = json.readTree(response.body());
+        assertThat(node.get("adventurerId").asString()).isEqualTo(id.toString());
+        return node.get("slots");
+    }
+
+    private String equipBody(UUID item) {
+        return json.writeValueAsString(Map.of("equipmentId", item));
+    }
+
+    private void assertNoContent(HttpResponse<String> response) {
+        assertThat(response.statusCode()).isEqualTo(204);
+        assertThat(response.body()).isEmpty();
+    }
+
     private void create(UUID target) throws Exception {
         created.add(target);
         assertThat(send("POST", "/api/adventurers", json.writeValueAsString(Map.of("id", target, "name", "Ada"))).statusCode()).isEqualTo(201);
@@ -171,7 +286,7 @@ class EquipmentHttpTest {
     private String body(UUID item, String code) { return json.writeValueAsString(Map.of("equipmentId", item, "equipmentCode", code)); }
     private HttpResponse<String> send(String method, String path, String body) throws Exception {
         var builder = HttpRequest.newBuilder(uri(path));
-        if (method.equals("POST")) builder.header("Content-Type", "application/json");
+        if (method.equals("POST") || method.equals("PUT") && !body.isEmpty()) builder.header("Content-Type", "application/json");
         return client.send(builder.method(method, HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
     private HttpResponse<String> materialEntry(String path, UUID key) throws Exception {
@@ -184,7 +299,8 @@ class EquipmentHttpTest {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
         var node = json.readTree(response.body());
-        assertThat(node.size()).isEqualTo(4);
+        assertThat(node.size()).isEqualTo(5);
+        assertThat(node.get("type").asString()).isEqualTo("UNCLASSIFIED");
         assertThat(node.get("adventurerId").asString()).isEqualTo(owner.toString());
         assertThat(node.get("equipmentId").asString()).isEqualTo(item.toString());
         assertThat(node.get("equipmentCode").asString()).isEqualTo(code);
