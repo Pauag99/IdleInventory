@@ -172,8 +172,8 @@ El UUID de la pieza lo proporciona el cliente. Se identifica dentro del inventar
 | Operación | Método y ruta relativa a la base | Respuesta correcta |
 | --- | --- | --- |
 | Añadir | `POST` (base) | 201, pieza creada y cabecera Location. |
-| Listar | `GET` (base) | 200, inventario ordenado por UUID. |
-| Consultar | `GET /{equipmentId}` | 200, pieza. |
+| Listar | `GET` (base) | 200, solo piezas almacenadas, ordenadas por UUID. |
+| Consultar | `GET /{equipmentId}` | 200, pieza almacenada o equipada. |
 | Bloquear | `PUT /{equipmentId}/lock` | 200, pieza bloqueada. Sin cuerpo de petición. |
 | Desbloquear | `DELETE /{equipmentId}/lock` | 200, pieza desbloqueada. Sin cuerpo de petición. |
 | Retirar | `DELETE /{equipmentId}` | 204, sin cuerpo de respuesta. |
@@ -187,13 +187,14 @@ Las rutas de colección se utilizan sin barra final. El alta requiere `Content-T
 }
 ```
 
-La respuesta del alta, consulta, bloqueo y desbloqueo tiene únicamente estos campos:
+Si se omite `type`, la pieza queda sin clasificar. Las respuestas de alta, consulta, bloqueo y desbloqueo conservan los campos anteriores y añaden `type`. Los clientes que validen el número exacto de campos deben admitir esta ampliación:
 
 ```json
 {
   "adventurerId": "123e4567-e89b-42d3-a456-426614174000",
   "equipmentId": "550e8400-e29b-41d4-a716-446655440000",
   "equipmentCode": "SWORD",
+  "type": "UNCLASSIFIED",
   "locked": false
 }
 ```
@@ -210,13 +211,15 @@ Todos los errores utilizan `application/problem+json`, con `type`, `title`, `sta
 | 404 | Aventurero inexistente. | `http-404` |
 | 404 | Pieza inexistente dentro del aventurero indicado. | `equipment-not-found` |
 | 409 | UUID de pieza ya presente; no reemplaza la original. | `equipment-duplicate` |
+| 409 | Tipo incompatible con la ranura o pieza sin clasificar. | `equipment-incompatible` |
+| 409 | Se intenta equipar de nuevo o retirar una pieza equipada. | `equipment-equipped` |
 | 409 | Intento de retirar una pieza bloqueada. | `equipment-locked` |
 | 409 | Otra operación modificó el aventurero desde la lectura. | `concurrent-modification` |
-| 415 | Content-Type no admitido en el alta. | `http-415` |
+| 415 | Content-Type no admitido en el alta o al equipar. | `http-415` |
 
 Los identificadores y códigos del alta deben ser cadenas JSON: no se convierten números o booleanos. Una operación rechazada mantiene equipo y materiales. Consultar y solicitar un estado de bloqueo ya existente no guarda ni incrementa la versión. Una modificación efectiva utiliza la versión leída; los conflictos no se reintentan automáticamente.
 
-Retirar una pieza desbloqueada devuelve 204; repetir el borrado devuelve 404. Las operaciones de equipo no requieren `Idempotency-Key` ni incorporan deduplicación de peticiones. Los bloqueos sin cambios son operaciones sin escritura, pero no representan una garantía de deduplicación histórica. Los movimientos idempotentes de materiales mantienen su contrato y resultados originales.
+Retirar una pieza almacenada y desbloqueada devuelve 204; repetir el borrado devuelve 404. Las operaciones de equipo no requieren `Idempotency-Key` ni incorporan deduplicación de peticiones. Los bloqueos sin cambios son operaciones sin escritura, pero no representan una garantía de deduplicación histórica. Los movimientos idempotentes de materiales mantienen su contrato y resultados originales.
 
 ### Ejemplo PowerShell
 
@@ -236,4 +239,63 @@ Invoke-RestMethod -Method Delete -Uri "$equipmentBase/$equipmentId/lock"
 Invoke-WebRequest -Method Delete -Uri "$equipmentBase/$equipmentId"
 ```
 
-Estas operaciones funcionan con el perfil temporal en memoria y con PostgreSQL. No incorporan equipar, desequipar, ranuras ni estadísticas.
+## Equipamiento activo
+
+En memoria y PostgreSQL se utiliza la misma base: `/api/adventurers/{adventurerId}/loadout`.
+
+| Petición | Resultado |
+| --- | --- |
+| `GET` (base) | 200 con las ocho ranuras, incluidas las vacías. |
+| `PUT /{slot}` | 204 sin cuerpo. Equipa una pieza almacenada y devuelve al almacén las desplazadas. |
+| `DELETE /{slot}` | 204 sin cuerpo. Libera todas las ranuras de la pieza. Si la ranura está vacía no hay escritura ni cambio de versión. |
+
+El alta sigue usando `POST /api/adventurers/{adventurerId}/equipment`. Los valores de `type` son `UNCLASSIFIED`, `SHIELD`, `HELMET`, `CHEST_ARMOR`, `BOOTS`, `RING`, `COLLAR` y `WEAPON`. No se deduce el tipo del código. Solo las armas requieren y admiten `weaponType` (`SWORD`, `AXE`, `BOW`, `DAGGER`, `STAFF`, `SPEAR`, `HAMMER`) y `grip` (`ONE_HANDED` o `TWO_HANDED`). Ambos campos se devuelven únicamente para armas.
+
+Ejemplo de alta de un arma:
+
+```json
+{
+  "equipmentId": "550e8400-e29b-41d4-a716-446655440001",
+  "equipmentCode": "IRON_SWORD",
+  "type": "WEAPON",
+  "weaponType": "SWORD",
+  "grip": "ONE_HANDED"
+}
+```
+
+Para equiparla, enviar `PUT /api/adventurers/{adventurerId}/loadout/MAIN_HAND` con `Content-Type: application/json` y este cuerpo:
+
+```json
+{
+  "equipmentId": "550e8400-e29b-41d4-a716-446655440001"
+}
+```
+
+Respuesta de un GET posterior si el resto de las ranuras estaban vacías:
+
+```json
+{
+  "adventurerId": "123e4567-e89b-42d3-a456-426614174000",
+  "slots": {
+    "MAIN_HAND": {
+      "equipmentId": "550e8400-e29b-41d4-a716-446655440001",
+      "equipmentCode": "IRON_SWORD",
+      "type": "WEAPON",
+      "weaponType": "SWORD",
+      "grip": "ONE_HANDED",
+      "locked": false
+    },
+    "OFF_HAND": null,
+    "HEAD": null,
+    "CHEST": null,
+    "FEET": null,
+    "RING_LEFT": null,
+    "RING_RIGHT": null,
+    "NECKLACE": null
+  }
+}
+```
+
+Los nombres de ranura y clasificación distinguen mayúsculas. Valores desconocidos, campos de clasificación nulos o combinaciones inválidas devuelven 400. Una ranura conocida pero incompatible devuelve 409. Se aplican los [errores de equipo](#errores-de-equipo).
+
+Un arma de dos manos aparece con el mismo UUID en ambas manos. `DELETE /api/adventurers/{adventurerId}/loadout/MAIN_HAND` sin cuerpo libera ambas si están ocupadas por esa arma. El bloqueo no impide equipar ni desequipar. Para cambiar una pieza de ranura hay que desequiparla primero. Repetir el PUT de una pieza ya equipada devuelve 409 sin modificar el estado; si se pierde la respuesta, consultar el equipamiento antes de repetir la operación.

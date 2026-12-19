@@ -55,10 +55,10 @@ public final class EquipmentInventory {
         requireSlot(slot);
         var targets = find(id).type().slotsFor(slot);
         if (targets.isEmpty()) {
-            throw new IllegalArgumentException("Equipment item is incompatible with " + slot);
+            throw new IncompatibleSlotException(slot);
         }
         if (equipped.containsValue(id)) {
-            throw new IllegalStateException("Equipment item is already equipped: " + id);
+            throw new ItemEquippedException(id);
         }
 
         // Release all slots of each displaced piece before assigning either hand.
@@ -91,7 +91,7 @@ public final class EquipmentInventory {
     public void remove(UUID id) {
         var item = find(id);
         if (equipped.containsValue(id)) {
-            throw new IllegalStateException("Equipped item cannot be removed: " + id);
+            throw new ItemEquippedException(id);
         }
         if (item.isLocked()) {
             throw new EquipmentItemLockedException(id);
