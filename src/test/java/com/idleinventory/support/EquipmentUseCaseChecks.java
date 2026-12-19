@@ -6,6 +6,8 @@ import com.idleinventory.application.MaterialService;
 import com.idleinventory.application.port.in.EquipmentView;
 import com.idleinventory.application.port.out.AdventurerRepository;
 import com.idleinventory.domain.Adventurer;
+import com.idleinventory.domain.EquipmentType;
+import static com.idleinventory.domain.EquipmentSlot.*;
 import com.idleinventory.domain.EquipmentItemAlreadyExistsException;
 import com.idleinventory.domain.EquipmentItemLockedException;
 import com.idleinventory.domain.EquipmentItemNotFoundException;
@@ -60,7 +62,56 @@ public final class EquipmentUseCaseChecks {
         assertThat(materials.addMaterial(id, "ORE", 5, key).quantity()).isEqualTo(5);
         assertThat(materials.getMaterial(id, "ORE").quantity()).isEqualTo(3);
         assertVersion(repository, id, 8);
+        activeEquipment(repository, service, id, first, second);
+        assertThat(materials.addMaterial(id, "ORE", 5, key).quantity()).isEqualTo(5);
+        assertThat(materials.getMaterial(id, "ORE").quantity()).isEqualTo(3);
     }
+
+    private static void activeEquipment(AdventurerRepository repository, EquipmentService service,
+                                        UUID id, UUID weaponId, UUID ringId) {
+        var empty = service.getActiveEquipment(id);
+        assertThat(empty.slots()).hasSize(8);
+        assertThat(empty.slots().values()).allMatch(java.util.Optional::isEmpty);
+        service.unequipItem(id, HEAD);
+        assertVersion(repository, id, 8);
+
+        var type = new EquipmentType.Weapon(EquipmentType.WeaponType.BOW, EquipmentType.Grip.TWO_HANDED);
+        var bow = service.addEquipment(id, weaponId, "BOW", type);
+        assertThat(bow.type()).isEqualTo(type);
+        var ring = service.addEquipment(id, ringId, "RING", EquipmentType.Gear.RING);
+        var legacy = service.addEquipment(id, UUID.randomUUID(), "BOW");
+        assertThat(legacy.type()).isEqualTo(EquipmentType.Gear.UNCLASSIFIED);
+        service.equipItem(id, ringId, RING_RIGHT);
+        service.equipItem(id, weaponId, OFF_HAND);
+        var active = service.getActiveEquipment(id);
+        assertThat(active.slots().get(MAIN_HAND)).contains(bow);
+        assertThat(active.slots().get(OFF_HAND)).contains(bow);
+        assertThat(active.slots().get(RING_RIGHT)).contains(ring);
+        assertThat(active.slots().get(RING_LEFT)).isEmpty();
+        assertThat(service.getEquipmentInventory(id).equipment()).containsExactly(legacy);
+        assertThatIllegalArgumentException().isThrownBy(() -> service.equipItem(id, legacy.equipmentId(), MAIN_HAND));
+        assertThatIllegalArgumentException().isThrownBy(() -> service.equipItem(id, ringId, MAIN_HAND));
+        assertThatIllegalStateException().isThrownBy(() -> service.equipItem(id, ringId, RING_LEFT));
+        assertThatIllegalStateException().isThrownBy(() -> service.removeEquipment(id, weaponId));
+        assertThat(service.getActiveEquipment(id)).isEqualTo(active);
+        assertVersion(repository, id, 13);
+
+        var locked = service.lockEquipment(id, weaponId);
+        assertThat(locked.type()).isEqualTo(type);
+        var shield = service.addEquipment(id, UUID.randomUUID(), "SHIELD", EquipmentType.Gear.SHIELD);
+        service.equipItem(id, shield.equipmentId(), OFF_HAND);
+        var replaced = service.getActiveEquipment(id);
+        assertThat(replaced.slots().get(MAIN_HAND)).isEmpty();
+        assertThat(replaced.slots().get(OFF_HAND)).contains(shield);
+        assertThat(service.getEquipmentInventory(id).equipment()).containsExactlyInAnyOrder(locked, legacy);
+        service.equipItem(id, weaponId, MAIN_HAND);
+        service.unequipItem(id, OFF_HAND);
+        service.unequipItem(id, RING_RIGHT);
+        assertThat(service.getActiveEquipment(id)).isEqualTo(empty);
+        assertThat(service.getEquipmentInventory(id).equipment()).containsExactlyInAnyOrder(locked, legacy, ring, shield);
+        assertVersion(repository, id, 19);
+    }
+
     private static void assertVersion(AdventurerRepository repository, UUID id, long version) {
         assertThat(repository.findVersionedById(id).orElseThrow().version()).isEqualTo(version);
     }

@@ -33,10 +33,11 @@ class PostgresEquipmentUseCasesTest {
     @Test void managesEquipmentPreservingMaterialsVersionsAndReceipts() {
         EquipmentUseCaseChecks.completeFlow(repository, id, otherId, context.getBean(EquipmentService.class));
     }
-    @Test void exposesAllSixPortsThroughTheConfiguredService() {
+    @Test void exposesAllEquipmentPortsThroughTheConfiguredService() {
         var service = context.getBean(EquipmentService.class);
         for (var port : new Class<?>[]{AddEquipmentUseCase.class, GetEquipmentUseCase.class,
                 GetEquipmentInventoryUseCase.class, LockEquipmentUseCase.class, UnlockEquipmentUseCase.class,
+                EquipItemUseCase.class, UnequipItemUseCase.class, GetActiveEquipmentUseCase.class,
                 RemoveEquipmentUseCase.class}) {
             assertThat(context.getBean(port)).isSameAs(service);
         }

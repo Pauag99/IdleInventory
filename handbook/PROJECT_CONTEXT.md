@@ -9,7 +9,7 @@ IdleInventory es una aplicación Java 21 y Spring Boot MVC con Maven Wrapper. Se
 | Añadir, listar, consultar, bloquear, desbloquear y retirar equipo | EquipmentController | Identidad por pieza y aventurero; protección frente al borrado. |
 | Consultar el modo de almacenamiento | StorageModeController | El dato persistent no es una comprobación de salud. |
 
-El [equipo activo por ranuras](DOMAIN_RULES.md#equipo-activo-del-aventurero) se conserva en ambos repositorios. [PostgreSQL](POSTGRES.md) conserva también la clasificación y las asignaciones tras reiniciar. Los casos de uso actuales crean piezas sin clasificar y todavía no permiten equipar ni desequipar.
+El [equipo activo por ranuras](DOMAIN_RULES.md#equipo-activo-del-aventurero) se conserva en ambos repositorios. [PostgreSQL](POSTGRES.md) conserva también la clasificación y las asignaciones tras reiniciar. Los [casos de uso](ARCHITECTURE.md#casos-de-uso-de-equipo) permiten registrar piezas con tipo, consultar las ocho ranuras, equipar, sustituir y desequipar. REST y la web todavía crean piezas sin clasificar y no ofrecen la gestión de ranuras.
 
 Para seguir una petición, parte de los [contratos](API_CONTRACTS.md), localiza su [controlador](../src/main/java/com/idleinventory/adapter/in/rest/) y sigue el [flujo por capas](ARCHITECTURE.md). Las [reglas](DOMAIN_RULES.md) enlazan las pruebas. El perfil activo determina si el estado sobrevive a un reinicio.
 

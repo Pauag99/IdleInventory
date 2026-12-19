@@ -1,9 +1,15 @@
 package com.idleinventory.application;
 
+import java.util.EnumMap;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
+import com.idleinventory.application.port.in.ActiveEquipmentView;
 import com.idleinventory.application.port.in.AddEquipmentUseCase;
+import com.idleinventory.application.port.in.EquipItemUseCase;
+import com.idleinventory.application.port.in.GetActiveEquipmentUseCase;
+import com.idleinventory.application.port.in.UnequipItemUseCase;
 import com.idleinventory.application.port.in.GetEquipmentUseCase;
 import com.idleinventory.application.port.in.GetEquipmentInventoryUseCase;
 import com.idleinventory.application.port.in.LockEquipmentUseCase;
@@ -14,8 +20,11 @@ import com.idleinventory.application.port.in.EquipmentInventoryView;
 import com.idleinventory.application.port.out.AdventurerRepository;
 import com.idleinventory.application.port.out.VersionedAdventurer;
 import com.idleinventory.domain.EquipmentItem;
+import com.idleinventory.domain.EquipmentSlot;
+import com.idleinventory.domain.EquipmentType;
 
 public final class EquipmentService implements AddEquipmentUseCase, GetEquipmentUseCase,
+        EquipItemUseCase, UnequipItemUseCase, GetActiveEquipmentUseCase,
         GetEquipmentInventoryUseCase, LockEquipmentUseCase, UnlockEquipmentUseCase, RemoveEquipmentUseCase {
 
     private final AdventurerRepository repository;
@@ -25,13 +34,42 @@ public final class EquipmentService implements AddEquipmentUseCase, GetEquipment
     }
 
     @Override
-    public EquipmentView addEquipment(UUID adventurerId, UUID equipmentId, String equipmentCode) {
+    public EquipmentView addEquipment(UUID adventurerId, UUID equipmentId, String equipmentCode, EquipmentType type) {
         requireId(adventurerId);
-        var item = new EquipmentItem(equipmentId, equipmentCode);
+        var item = new EquipmentItem(equipmentId, equipmentCode, type);
         var stored = findForUpdate(adventurerId);
         stored.adventurer().addEquipment(item);
         repository.update(stored.adventurer(), stored.version());
         return viewOf(adventurerId, item);
+    }
+
+    @Override
+    public ActiveEquipmentView getActiveEquipment(UUID adventurerId) {
+        requireId(adventurerId);
+        var adventurer = repository.findById(adventurerId).orElseThrow(() -> new AdventurerNotFoundException(adventurerId));
+        var slots = new EnumMap<EquipmentSlot, Optional<EquipmentView>>(EquipmentSlot.class);
+        for (var slot : EquipmentSlot.values()) {
+            slots.put(slot, adventurer.equippedAt(slot).map(item -> viewOf(adventurerId, item)));
+        }
+        return new ActiveEquipmentView(adventurerId, slots);
+    }
+
+    @Override
+    public void equipItem(UUID adventurerId, UUID equipmentId, EquipmentSlot slot) {
+        requireId(adventurerId);
+        requireId(equipmentId);
+        var stored = findForUpdate(adventurerId);
+        stored.adventurer().equip(equipmentId, slot);
+        repository.update(stored.adventurer(), stored.version());
+    }
+
+    @Override
+    public void unequipItem(UUID adventurerId, EquipmentSlot slot) {
+        requireId(adventurerId);
+        var stored = findForUpdate(adventurerId);
+        if (stored.adventurer().equippedAt(slot).isEmpty()) return;
+        stored.adventurer().unequip(slot);
+        repository.update(stored.adventurer(), stored.version());
     }
 
     @Override
@@ -88,7 +126,7 @@ public final class EquipmentService implements AddEquipmentUseCase, GetEquipment
     }
 
     private static EquipmentView viewOf(UUID adventurerId, EquipmentItem item) {
-        return new EquipmentView(adventurerId, item.id(), item.equipmentCode(), item.isLocked());
+        return new EquipmentView(adventurerId, item.id(), item.equipmentCode(), item.isLocked(), item.type());
     }
 
     private static void requireId(UUID id) {

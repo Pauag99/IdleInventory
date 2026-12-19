@@ -28,6 +28,9 @@ class MemoryProfileTest {
                 com.idleinventory.application.port.in.GetEquipmentInventoryUseCase.class,
                 com.idleinventory.application.port.in.LockEquipmentUseCase.class,
                 com.idleinventory.application.port.in.UnlockEquipmentUseCase.class,
+                com.idleinventory.application.port.in.EquipItemUseCase.class,
+                com.idleinventory.application.port.in.UnequipItemUseCase.class,
+                com.idleinventory.application.port.in.GetActiveEquipmentUseCase.class,
                 com.idleinventory.application.port.in.RemoveEquipmentUseCase.class}) {
             assertThat(context.getBean(port)).isSameAs(service);
         }

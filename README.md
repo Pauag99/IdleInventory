@@ -1,6 +1,6 @@
 # IdleInventory
 
-Aplicación web de gestión de inventario para un RPG idle. Cada aventurero tiene un almacén de materiales acumulables y un inventario de piezas individuales. La interfaz permite crear o cargar un aventurero, registrar entradas y consumos, y añadir, proteger o retirar piezas. El dominio y ambos repositorios admiten [equipamiento por ranuras](handbook/DOMAIN_RULES.md), pero la API y la interfaz aún no permiten equipar ni desequipar.
+Aplicación web de gestión de inventario para un RPG idle. Cada aventurero tiene un almacén de materiales acumulables y un inventario de piezas individuales. La interfaz permite crear o cargar un aventurero, registrar entradas y consumos, y añadir, proteger o retirar piezas. El dominio, los casos de uso y ambos repositorios admiten [equipamiento por ranuras](handbook/DOMAIN_RULES.md), pero la API y la interfaz aún no permiten equipar ni desequipar.
 
 ## Ejecutar en local
 

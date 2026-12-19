@@ -11,6 +11,8 @@ import com.idleinventory.application.port.out.AdventurerRepository;
 import com.idleinventory.application.port.out.VersionedAdventurer;
 import com.idleinventory.domain.Adventurer;
 import com.idleinventory.domain.EquipmentItem;
+import com.idleinventory.domain.EquipmentSlot;
+import com.idleinventory.domain.EquipmentType;
 import com.idleinventory.domain.EquipmentItemAlreadyExistsException;
 import com.idleinventory.domain.EquipmentItemLockedException;
 import com.idleinventory.domain.EquipmentItemNotFoundException;
@@ -28,6 +30,35 @@ class EquipmentServiceTest {
     private final UUID id = UUID.randomUUID();
     private final UUID itemId = UUID.randomUUID();
     private final Adventurer adventurer = new Adventurer(id, "Ada");
+
+    @Test void activeViewIsAnImmutableSnapshotFromASingleRead() {
+        adventurer.addEquipment(new EquipmentItem(itemId, "CAP", EquipmentType.Gear.HELMET));
+        adventurer.equip(itemId, EquipmentSlot.HEAD);
+        when(repository.findById(id)).thenReturn(Optional.of(adventurer));
+        var view = service.getActiveEquipment(id);
+        adventurer.unequip(EquipmentSlot.HEAD);
+        assertThat(view.adventurerId()).isEqualTo(id);
+        assertThat(view.slots().get(EquipmentSlot.HEAD)).contains(
+                new EquipmentView(id, itemId, "CAP", false, EquipmentType.Gear.HELMET));
+        assertThatThrownBy(() -> view.slots().clear()).isInstanceOf(UnsupportedOperationException.class);
+        verify(repository).findById(id);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void slotChangesPropagateConflictsWithoutRetry(boolean unequip) {
+        adventurer.addEquipment(new EquipmentItem(itemId, "CAP", EquipmentType.Gear.HELMET));
+        if (unequip) adventurer.equip(itemId, EquipmentSlot.HEAD);
+        when(repository.findVersionedById(id)).thenReturn(Optional.of(new VersionedAdventurer(adventurer, 7)));
+        doThrow(new AdventurerVersionConflictException(id)).when(repository).update(adventurer, 7);
+        assertThatThrownBy(() -> {
+            if (unequip) service.unequipItem(id, EquipmentSlot.HEAD);
+            else service.equipItem(id, itemId, EquipmentSlot.HEAD);
+        }).isInstanceOf(AdventurerVersionConflictException.class);
+        verify(repository).findVersionedById(id);
+        verify(repository).update(adventurer, 7);
+        verifyNoMoreInteractions(repository);
+    }
 
     @ParameterizedTest @ValueSource(strings = {"add", "lock", "unlock", "remove"})
     void effectiveChangesSaveOnceWithTheReadVersion(String operation) {
